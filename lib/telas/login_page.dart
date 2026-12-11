@@ -153,7 +153,6 @@ class _LoginPageState extends State<LoginPage> {
             style: TextStyle(color: Colors.white54, fontSize: 12),
           ),
           const SizedBox(height: 28),
-
           Row(
             children: [
               Expanded(
@@ -173,9 +172,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ],
           ),
-
           const SizedBox(height: 24),
-
           if (!usarM3U) ...[
             campo(
               titulo: 'servidor',
@@ -200,9 +197,7 @@ class _LoginPageState extends State<LoginPage> {
               teclado: TextInputType.url,
             ),
           ],
-
           const SizedBox(height: 16),
-
           CheckboxListTile(
             value: salvarDados,
             onChanged: (valor) {
@@ -218,9 +213,7 @@ class _LoginPageState extends State<LoginPage> {
               style: TextStyle(color: Colors.white70, fontSize: 13),
             ),
           ),
-
           const SizedBox(height: 12),
-
           SizedBox(
             height: 52,
             child: ElevatedButton(
@@ -265,9 +258,7 @@ class _LoginPageState extends State<LoginPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 13),
         decoration: BoxDecoration(
-          color: selecionado
-              ? roxo.withOpacity(0.25)
-              : fundo,
+          color: selecionado ? roxo.withOpacity(0.25) : fundo,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selecionado ? roxo : Colors.white12,
