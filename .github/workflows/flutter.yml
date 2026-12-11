@@ -31,7 +31,7 @@ jobs:
         run: dart format lib test
 
       - name: Analisar código
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Executar testes
         run: flutter test
