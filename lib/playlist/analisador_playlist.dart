@@ -63,17 +63,16 @@ class ResultadoAnalisePlaylist {
 }
 
 class AnalisadorPlaylist {
-  final ClassificadorConteudo classificador =
-      ClassificadorConteudo();
+  final ClassificadorConteudo classificador = ClassificadorConteudo();
 
   static final RegExp _atributoRegex = RegExp(
     r'''([a-zA-Z0-9_-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s]+)''',
   );
 
   ResultadoAnalisePlaylist analisar(String conteudo) {
-    final linhas = conteudo
-        .replaceFirst('\uFEFF', '')
-        .split(RegExp(r'\r?\n'));
+    final linhas = conteudo.replaceFirst('\uFEFF', '').split(
+          RegExp(r'\r?\n'),
+        );
 
     final canais = <ItemPlaylist>[];
     final filmes = <ItemPlaylist>[];
@@ -213,9 +212,7 @@ class AnalisadorPlaylist {
     );
   }
 
-  TipoConteudo _converterCategoria(
-    CategoriaClassificada categoria,
-  ) {
+  TipoConteudo _converterCategoria(CategoriaClassificada categoria) {
     switch (categoria) {
       case CategoriaClassificada.canal:
         return TipoConteudo.canal;
@@ -233,7 +230,6 @@ class AnalisadorPlaylist {
 
   // Procura a vírgula que separa os atributos do nome.
   // Ignora vírgulas que estejam dentro de aspas.
-
   int _localizarSeparadorNome(String linha) {
     String? aspasAbertas;
 
