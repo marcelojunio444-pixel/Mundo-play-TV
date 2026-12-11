@@ -1,0 +1,127 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../lib/playlist/analisador_playlist.dart';
+
+void main() {
+  group('Testes do Analisador de Playlist', () {
+    late AnalisadorPlaylist analisador;
+
+    setUp(() {
+      analisador = AnalisadorPlaylist();
+    });
+
+    test('Deve identificar corretamente um canal de TV', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="canal1" group-title="Canais",Canal de Teste HD
+https://exemplo.com/live/canal1.m3u8
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais.length, 1);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.series, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais.first.nome, 'Canal de Teste HD');
+      expect(resultado.canais.first.tipo, TipoConteudo.canal);
+    });
+
+    test('Deve identificar corretamente um filme', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Filmes",Filme de Teste 2025
+https://exemplo.com/movie/filme123.mp4
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.filmes.length, 1);
+      expect(resultado.canais, isEmpty);
+      expect(resultado.series, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.filmes.first.tipo, TipoConteudo.filme);
+    });
+
+    test('Deve identificar uma série e extrair temporada e episódio', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Séries",Minha Série S01E02
+https://exemplo.com/series/minha-serie/temporada1/episodio2.mp4
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.series.length, 1);
+      expect(resultado.canais, isEmpty);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+
+      final serie = resultado.series.first;
+
+      expect(serie.tipo, TipoConteudo.serie);
+      expect(serie.temporada, 1);
+      expect(serie.episodio, 2);
+    });
+
+    test('Não deve classificar como filme um conteúdo com sinais conflitantes', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Filmes",Conteúdo S01E02
+https://exemplo.com/movie/conteudo.mp4
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.series, isEmpty);
+      expect(resultado.naoClassificados.length, 1);
+    });
+
+    test('Deve rejeitar uma URL inválida', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Canais",Canal Inválido
+endereco-invalido
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 0);
+      expect(resultado.linhasInvalidas, greaterThan(0));
+    });
+
+    test('Deve deixar conteúdo sem evidências suficientes como não classificado', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Conteúdo Desconhecido
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais, isEmpty);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.series, isEmpty);
+      expect(resultado.naoClassificados.length, 1);
+      expect(
+        resultado.naoClassificados.first.tipo,
+        TipoConteudo.naoClassificado,
+      );
+    });
+
+    test('Não deve misturar canais e filmes quando os grupos entram em conflito', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="TV | Filmes",Conteúdo Ambíguo
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais, isEmpty);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.naoClassificados.length, 1);
+    });
+  });
+}
