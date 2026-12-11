@@ -126,7 +126,7 @@ class _HomePageState extends State<HomePage> {
                     message: nome,
                     child: ListTile(
                       selected: selecionado,
-                      selectedTileColor: roxo.withOpacity(0.22),
+                      selectedTileColor: roxo.withValues(alpha: 0.22),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -191,7 +191,7 @@ class _HomePageState extends State<HomePage> {
             child: Icon(
               item['icone'] as IconData,
               size: 125,
-              color: Colors.white.withOpacity(0.12),
+              color: Colors.white.withValues(alpha: 0.12),
             ),
           ),
           Padding(
@@ -286,7 +286,6 @@ class _HomePageState extends State<HomePage> {
               style: TextStyle(color: Colors.white54),
             ),
             const SizedBox(height: 24),
-
             SizedBox(
               height: alturaDestaque,
               child: PageView.builder(
@@ -301,7 +300,6 @@ class _HomePageState extends State<HomePage> {
                 },
               ),
             ),
-
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -320,7 +318,6 @@ class _HomePageState extends State<HomePage> {
                 );
               }),
             ),
-
             const SizedBox(height: 32),
             const Text(
               'Explore as categorias',
@@ -331,7 +328,6 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(height: 16),
-
             SizedBox(
               height: 145,
               child: ListView.separated(
@@ -343,7 +339,6 @@ class _HomePageState extends State<HomePage> {
                 },
               ),
             ),
-
             const SizedBox(height: 32),
             const Text(
               'Continue explorando',
@@ -407,9 +402,7 @@ class _HomePageState extends State<HomePage> {
             leading: telaGrande
                 ? IconButton(
                     icon: Icon(
-                      menuExpandido
-                          ? Icons.menu_open
-                          : Icons.menu,
+                      menuExpandido ? Icons.menu_open : Icons.menu,
                     ),
                     onPressed: () {
                       setState(() {
@@ -429,7 +422,9 @@ class _HomePageState extends State<HomePage> {
                 onPressed: () {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('A busca será implementada na próxima etapa.'),
+                      content: Text(
+                        'A busca será implementada na próxima etapa.',
+                      ),
                     ),
                   );
                 },
