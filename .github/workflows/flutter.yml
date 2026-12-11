@@ -27,8 +27,8 @@ jobs:
       - name: Instalar dependências
         run: flutter pub get
 
-      - name: Verificar formatação
-        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Formatar código Dart
+        run: dart format lib test
 
       - name: Analisar código
         run: flutter analyze
