@@ -1,6 +1,5 @@
 
 import 'package:flutter/material.dart';
-import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -121,7 +120,7 @@ class _LoginPageState extends State<LoginPage> {
         border: Border.all(color: Colors.white12),
         boxShadow: [
           BoxShadow(
-            color: roxo.withOpacity(0.12),
+            color: roxo.withValues(alpha: 0.12),
             blurRadius: 30,
           ),
         ],
@@ -258,7 +257,9 @@ class _LoginPageState extends State<LoginPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 13),
         decoration: BoxDecoration(
-          color: selecionado ? roxo.withOpacity(0.25) : fundo,
+          color: selecionado
+              ? roxo.withValues(alpha: 0.25)
+              : fundo,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: selecionado ? roxo : Colors.white12,
