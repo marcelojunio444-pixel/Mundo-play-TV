@@ -83,15 +83,10 @@ class ClassificadorConteudo {
 
     final grupoNormalizado = normalizar(grupo);
     final nomeNormalizado = normalizar(nome);
-    final urlNormalizada = normalizar(url);
 
     // 1. Categoria informada pelo provedor.
-
     for (final entrada in gruposConhecidos.entries) {
-      if (_grupoCorresponde(
-        grupoNormalizado,
-        entrada.value,
-      )) {
+      if (_grupoCorresponde(grupoNormalizado, entrada.value)) {
         pontos[entrada.key] = pontos[entrada.key]! + 7;
         evidencias.add(
           'O grupo do provedor indica ${entrada.key.name}.',
@@ -100,7 +95,6 @@ class ClassificadorConteudo {
     }
 
     // 2. Metadados de categoria.
-
     final tipoDeclarado = normalizar(
       atributos['content-type'] ??
           atributos['category'] ??
@@ -123,13 +117,11 @@ class ClassificadorConteudo {
     final categoriaDeclarada = declaracoes[tipoDeclarado];
 
     if (categoriaDeclarada != null) {
-      pontos[categoriaDeclarada] =
-          pontos[categoriaDeclarada]! + 6;
+      pontos[categoriaDeclarada] = pontos[categoriaDeclarada]! + 6;
       evidencias.add('Metadado de categoria identificado.');
     }
 
     // 3. Identificação de temporada e episódio.
-
     final episodioMatch = _padraoEpisodio.firstMatch(nome);
 
     int? temporada;
@@ -155,7 +147,6 @@ class ClassificadorConteudo {
     }
 
     // 4. Padrões de endereço.
-
     final caminho = Uri.tryParse(url)?.path.toLowerCase() ?? '';
 
     if (RegExp(r'/(movie|movies|vod)/').hasMatch(caminho)) {
@@ -180,7 +171,6 @@ class ClassificadorConteudo {
     }
 
     // 5. Extensões: evidência auxiliar, nunca decisiva.
-
     if (RegExp(r'\.(mp4|mkv|avi|mov|m4v)$').hasMatch(caminho)) {
       evidencias.add('Arquivo com extensão de vídeo.');
     }
@@ -190,7 +180,6 @@ class ClassificadorConteudo {
     }
 
     // 6. Identificadores de programação.
-
     if (tvgId.trim().isNotEmpty) {
       pontos[CategoriaClassificada.canal] =
           pontos[CategoriaClassificada.canal]! + 2;
@@ -206,13 +195,11 @@ class ClassificadorConteudo {
     }
 
     // 7. O ano isolado não comprova que seja um filme.
-
     if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(nome)) {
       evidencias.add('Nome contém possível ano de lançamento.');
     }
 
     // 8. Verificação de conflitos.
-
     final ordenadas = pontos.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
@@ -236,7 +223,6 @@ class ClassificadorConteudo {
     }
 
     // 9. Decisão conservadora.
-
     if (alertas.isNotEmpty ||
         primeira.value < pontuacaoMinima ||
         primeira.value - segunda.value < diferencaMinima) {
@@ -252,8 +238,8 @@ class ClassificadorConteudo {
       );
     }
 
-    final confianca = primeira.value /
-        (primeira.value + segunda.value + 1);
+    final confianca =
+        primeira.value / (primeira.value + segunda.value + 1);
 
     if (confianca < confiancaMinima) {
       alertas.add('Confiança abaixo do limite estabelecido.');
