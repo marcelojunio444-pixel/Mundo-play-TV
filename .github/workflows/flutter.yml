@@ -1,3 +1,4 @@
+
 name: Testes e APK do Mundo Play TV
 
 on:
@@ -32,6 +33,21 @@ jobs:
 
       - name: Gerar estrutura Android
         run: flutter create . --platforms=android --org com.mundoplaytv
+
+      - name: Garantir permissão de Internet
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
+          fi
+
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            echo "ERRO: permissão INTERNET não encontrada no Manifest."
+            exit 1
+          fi
+
+          echo "Permissão INTERNET confirmada."
 
       - name: Instalar código Android personalizado
         run: |
