@@ -1,3 +1,6 @@
+
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -5,8 +8,10 @@ import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 1;
+  static const int _versaoBanco = 2;
+
   static const String _tabela = 'itens_playlist';
+  static const String _tabelaCatalogos = 'catalogos_playlist';
 
   static const int tamanhoLotePadrao = 500;
 
@@ -37,101 +42,353 @@ class BancoDados {
       caminho,
       version: _versaoBanco,
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE $_tabela (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            provedor_id TEXT NOT NULL,
-            nome TEXT NOT NULL,
-            url TEXT NOT NULL,
-            grupo TEXT,
-            tvg_id TEXT,
-            tvg_name TEXT,
-            atributos TEXT,
-            tipo TEXT,
-            confianca REAL,
-            evidencias TEXT,
-            alertas TEXT,
-            temporada TEXT,
-            episodio TEXT,
-            atualizado_em INTEGER NOT NULL,
-            UNIQUE (provedor_id, url)
-          )
-        ''');
-
-        await db.execute('''
-          CREATE INDEX indice_playlist_tipo
-          ON $_tabela (provedor_id, tipo)
-        ''');
-
-        await db.execute('''
-          CREATE INDEX indice_playlist_grupo
-          ON $_tabela (provedor_id, grupo)
-        ''');
-
-        await db.execute('''
-          CREATE INDEX indice_playlist_nome
-          ON $_tabela (provedor_id, nome)
-        ''');
+        await _criarEstrutura(db);
+      },
+      onUpgrade: (db, versaoAntiga, versaoNova) async {
+        if (versaoAntiga < 2) {
+          await _migrarParaVersao2(db);
+        }
       },
     );
+  }
+
+  Future<void> _criarEstrutura(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE $ _tabelaCatalogos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provedor_id TEXT NOT NULL,
+        versao INTEGER NOT NULL,
+        ativo INTEGER NOT NULL DEFAULT 0,
+        criado_em INTEGER NOT NULL,
+        UNIQUE (provedor_id, versao)
+      )
+    '''.replaceFirst(r'$ ', r'$'));
+
+    await db.execute('''
+      CREATE TABLE $_tabela (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        catalogo_id INTEGER NOT NULL,
+        provedor_id TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        url TEXT NOT NULL,
+        grupo TEXT,
+        tvg_id TEXT,
+        tvg_name TEXT,
+        atributos TEXT,
+        tipo TEXT,
+        confianca REAL,
+        evidencias TEXT,
+        alertas TEXT,
+        temporada TEXT,
+        episodio TEXT,
+        atualizado_em INTEGER NOT NULL,
+        UNIQUE (catalogo_id, url)
+      )
+    ''');
+
+    await _criarIndices(db);
+  }
+
+  Future<void> _criarIndices(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_playlist_tipo
+      ON $_tabela (catalogo_id, tipo)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_playlist_grupo
+      ON $_tabela (catalogo_id, grupo)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_playlist_nome
+      ON $_tabela (catalogo_id, nome)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_catalogos_provedor
+      ON $_tabelaCatalogos (provedor_id, ativo)
+    ''');
+  }
+
+  /// Migra o catálogo antigo sem descartar os conteúdos existentes.
+  Future<void> _migrarParaVersao2(Database db) async {
+    await db.transaction((txn) async {
+      await txn.execute('''
+        ALTER TABLE $_tabela
+        RENAME TO itens_playlist_antiga
+      ''');
+
+      await txn.execute(
+        'DROP INDEX IF EXISTS indice_playlist_tipo',
+      );
+      await txn.execute(
+        'DROP INDEX IF EXISTS indice_playlist_grupo',
+      );
+      await txn.execute(
+        'DROP INDEX IF EXISTS indice_playlist_nome',
+      );
+
+      await txn.execute('''
+        CREATE TABLE $ _tabelaCatalogos (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provedor_id TEXT NOT NULL,
+          versao INTEGER NOT NULL,
+          ativo INTEGER NOT NULL DEFAULT 0,
+          criado_em INTEGER NOT NULL,
+          UNIQUE (provedor_id, versao)
+        )
+      '''.replaceFirst(r'$ ', r'$'));
+
+      await txn.execute('''
+        INSERT INTO $_tabelaCatalogos (
+          provedor_id,
+          versao,
+          ativo,
+          criado_em
+        )
+        SELECT
+          provedor_id,
+          1,
+          1,
+          MIN(atualizado_em)
+        FROM itens_playlist_antiga
+        GROUP BY provedor_id
+      ''');
+
+      await txn.execute('''
+        CREATE TABLE $_tabela (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          catalogo_id INTEGER NOT NULL,
+          provedor_id TEXT NOT NULL,
+          nome TEXT NOT NULL,
+          url TEXT NOT NULL,
+          grupo TEXT,
+          tvg_id TEXT,
+          tvg_name TEXT,
+          atributos TEXT,
+          tipo TEXT,
+          confianca REAL,
+          evidencias TEXT,
+          alertas TEXT,
+          temporada TEXT,
+          episodio TEXT,
+          atualizado_em INTEGER NOT NULL,
+          UNIQUE (catalogo_id, url)
+        )
+      ''');
+
+      await txn.execute('''
+        INSERT INTO $_tabela (
+          catalogo_id,
+          provedor_id,
+          nome,
+          url,
+          grupo,
+          tvg_id,
+          tvg_name,
+          atributos,
+          tipo,
+          confianca,
+          evidencias,
+          alertas,
+          temporada,
+          episodio,
+          atualizado_em
+        )
+        SELECT
+          c.id,
+          i.provedor_id,
+          i.nome,
+          i.url,
+          i.grupo,
+          i.tvg_id,
+          i.tvg_name,
+          i.atributos,
+          CASE i.tipo
+            WHEN 'TipoConteudo.canal' THEN 'canal'
+            WHEN 'TipoConteudo.filme' THEN 'filme'
+            WHEN 'TipoConteudo.serie' THEN 'serie'
+            WHEN 'TipoConteudo.naoClassificado'
+              THEN 'naoClassificado'
+            ELSE i.tipo
+          END,
+          i.confianca,
+          i.evidencias,
+          i.alertas,
+          i.temporada,
+          i.episodio,
+          i.atualizado_em
+        FROM itens_playlist_antiga i
+        INNER JOIN $_tabelaCatalogos c
+          ON c.provedor_id = i.provedor_id
+      ''');
+
+      await txn.execute('DROP TABLE itens_playlist_antiga');
+
+      await _criarIndices(txn);
+    });
+  }
+
+  /// Inicia uma nova versão temporária do catálogo.
+  /// O catálogo ativo não é alterado.
+  Future<int> iniciarCatalogo({
+    String provedorId = 'padrao',
+  }) async {
+    if (provedorId.trim().isEmpty) {
+      throw ArgumentError(
+        'O identificador do provedor é obrigatório.',
+      );
+    }
+
+    final db = await database;
+
+    return db.transaction((txn) async {
+      final resultado = await txn.rawQuery(
+        '''
+        SELECT COALESCE(MAX(versao), 0) + 1 AS proxima
+        FROM $_tabelaCatalogos
+        WHERE provedor_id = ?
+        ''',
+        [provedorId],
+      );
+
+      final proximaVersao =
+          resultado.first['proxima'] as int;
+
+      return txn.insert(
+        _tabelaCatalogos,
+        {
+          'provedor_id': provedorId,
+          'versao': proximaVersao,
+          'ativo': 0,
+          'criado_em': DateTime.now().millisecondsSinceEpoch,
+        },
+      );
+    });
   }
 
   /// Converte um item do analisador em registro SQLite.
   Map<String, Object?> _converterItem(
     ItemPlaylist item,
     String provedorId,
+    int catalogoId,
   ) {
     return {
+      'catalogo_id': catalogoId,
       'provedor_id': provedorId,
       'nome': item.nome,
       'url': item.url,
       'grupo': item.grupo,
       'tvg_id': item.tvgId,
       'tvg_name': item.tvgName,
-      'atributos': item.atributos.toString(),
-      'tipo': item.tipo.toString(),
+      'atributos': jsonEncode(item.atributos),
+      'tipo': item.tipo.name,
       'confianca': item.confianca,
-      'evidencias': item.evidencias.toString(),
-      'alertas': item.alertas.toString(),
+      'evidencias': jsonEncode(item.evidencias),
+      'alertas': jsonEncode(item.alertas),
       'temporada': item.temporada?.toString(),
       'episodio': item.episodio?.toString(),
       'atualizado_em': DateTime.now().millisecondsSinceEpoch,
     };
   }
 
-  /// Salva os conteúdos em lotes para evitar operações enormes.
+  Future<int> _obterOuCriarCatalogoAtivo(
+    DatabaseExecutor db,
+    String provedorId,
+  ) async {
+    final existentes = await db.query(
+      _tabelaCatalogos,
+      columns: ['id'],
+      where: 'provedor_id = ? AND ativo = 1',
+      whereArgs: [provedorId],
+      limit: 1,
+    );
+
+    if (existentes.isNotEmpty) {
+      return existentes.first['id'] as int;
+    }
+
+    final agora = DateTime.now().millisecondsSinceEpoch;
+
+    return db.insert(
+      _tabelaCatalogos,
+      {
+        'provedor_id': provedorId,
+        'versao': 1,
+        'ativo': 1,
+        'criado_em': agora,
+      },
+    );
+  }
+
+  /// Salva conteúdos em lotes.
+  ///
+  /// Informe catalogoId para gravar em uma versão temporária.
+  /// Sem catalogoId, grava no catálogo ativo por compatibilidade.
   Future<int> salvarLote(
     List<ItemPlaylist> itens, {
     String provedorId = 'padrao',
     int tamanhoLote = tamanhoLotePadrao,
+    int? catalogoId,
   }) async {
     if (itens.isEmpty) return 0;
 
     if (provedorId.trim().isEmpty) {
-      throw ArgumentError('O identificador do provedor é obrigatório.');
+      throw ArgumentError(
+        'O identificador do provedor é obrigatório.',
+      );
     }
 
     if (tamanhoLote <= 0) {
-      throw ArgumentError('O tamanho do lote deve ser maior que zero.');
+      throw ArgumentError(
+        'O tamanho do lote deve ser maior que zero.',
+      );
     }
 
     final db = await database;
+
+    final idCatalogo = catalogoId ??
+        await _obterOuCriarCatalogoAtivo(db, provedorId);
+
+    final catalogos = await db.query(
+      _tabelaCatalogos,
+      columns: ['id'],
+      where: 'id = ? AND provedor_id = ?',
+      whereArgs: [idCatalogo, provedorId],
+      limit: 1,
+    );
+
+    if (catalogos.isEmpty) {
+      throw StateError(
+        'Catálogo não encontrado para o provedor informado.',
+      );
+    }
+
     int totalSalvo = 0;
 
-    for (int inicio = 0; inicio < itens.length; inicio += tamanhoLote) {
+    for (
+      int inicio = 0;
+      inicio < itens.length;
+      inicio += tamanhoLote
+    ) {
       final fim = (inicio + tamanhoLote < itens.length)
           ? inicio + tamanhoLote
           : itens.length;
 
       final lote = itens.sublist(inicio, fim);
 
-      await db.transaction((transacao) async {
-        final batch = transacao.batch();
+      await db.transaction((txn) async {
+        final batch = txn.batch();
 
         for (final item in lote) {
           batch.insert(
             _tabela,
-            _converterItem(item, provedorId),
+            _converterItem(
+              item,
+              provedorId,
+              idCatalogo,
+            ),
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
@@ -145,7 +402,125 @@ class BancoDados {
     return totalSalvo;
   }
 
-  /// Consulta uma página do catálogo.
+  /// Ativa a nova versão e remove as versões antigas
+  /// dentro da mesma transação.
+  Future<void> ativarCatalogo({
+    required String provedorId,
+    required int catalogoId,
+  }) async {
+    final db = await database;
+
+    await db.transaction((txn) async {
+      final catalogo = await txn.query(
+        _tabelaCatalogos,
+        columns: ['id'],
+        where: 'id = ? AND provedor_id = ?',
+        whereArgs: [catalogoId, provedorId],
+        limit: 1,
+      );
+
+      if (catalogo.isEmpty) {
+        throw StateError(
+          'Não foi encontrada a versão de catálogo informada.',
+        );
+      }
+
+      final quantidade = Sqflite.firstIntValue(
+            await txn.rawQuery(
+              '''
+              SELECT COUNT(*) AS total
+              FROM $_tabela
+              WHERE catalogo_id = ?
+              ''',
+              [catalogoId],
+            ),
+          ) ??
+          0;
+
+      if (quantidade == 0) {
+        throw StateError(
+          'Não é possível ativar um catálogo vazio.',
+        );
+      }
+
+      await txn.update(
+        _tabelaCatalogos,
+        {'ativo': 0},
+        where: 'provedor_id = ?',
+        whereArgs: [provedorId],
+      );
+
+      await txn.update(
+        _tabelaCatalogos,
+        {'ativo': 1},
+        where: 'id = ? AND provedor_id = ?',
+        whereArgs: [catalogoId, provedorId],
+      );
+
+      final antigos = await txn.query(
+        _tabelaCatalogos,
+        columns: ['id'],
+        where: 'provedor_id = ? AND id != ?',
+        whereArgs: [provedorId, catalogoId],
+      );
+
+      for (final antigo in antigos) {
+        final idAntigo = antigo['id'] as int;
+
+        await txn.delete(
+          _tabela,
+          where: 'catalogo_id = ?',
+          whereArgs: [idAntigo],
+        );
+
+        await txn.delete(
+          _tabelaCatalogos,
+          where: 'id = ?',
+          whereArgs: [idAntigo],
+        );
+      }
+    });
+  }
+
+  /// Descarta uma versão temporária sem afetar o catálogo ativo.
+  Future<void> descartarCatalogo({
+    required String provedorId,
+    required int catalogoId,
+  }) async {
+    final db = await database;
+
+    await db.transaction((txn) async {
+      final catalogo = await txn.query(
+        _tabelaCatalogos,
+        columns: ['ativo'],
+        where: 'id = ? AND provedor_id = ?',
+        whereArgs: [catalogoId, provedorId],
+        limit: 1,
+      );
+
+      if (catalogo.isEmpty) return;
+
+      if (catalogo.first['ativo'] == 1) {
+        throw StateError(
+          'Não é permitido descartar o catálogo ativo.',
+        );
+      }
+
+      await txn.delete(
+        _tabela,
+        where: 'catalogo_id = ?',
+        whereArgs: [catalogoId],
+      );
+
+      await txn.delete(
+        _tabelaCatalogos,
+        where: 'id = ?',
+        whereArgs: [catalogoId],
+      );
+    });
+  }
+
+  /// Consulta uma página do catálogo ativo.
   Future<List<Map<String, Object?>>> buscarPagina({
     String provedorId = 'padrao',
     String? tipo,
@@ -160,62 +535,113 @@ class BancoDados {
 
     final db = await database;
 
-    final condicoes = <String>['provedor_id = ?'];
+    final condicoes = <String>[
+      'c.provedor_id = ?',
+      'c.ativo = 1',
+    ];
+
     final argumentos = <Object?>[provedorId];
 
     if (tipo != null && tipo.isNotEmpty) {
-      condicoes.add('tipo = ?');
+      condicoes.add('i.tipo = ?');
       argumentos.add(tipo);
     }
 
     if (grupo != null && grupo.isNotEmpty) {
-      condicoes.add('grupo = ?');
+      condicoes.add('i.grupo = ?');
       argumentos.add(grupo);
     }
 
     if (pesquisa != null && pesquisa.trim().isNotEmpty) {
-      condicoes.add('nome LIKE ?');
+      condicoes.add('i.nome LIKE ?');
       argumentos.add('%${pesquisa.trim()}%');
     }
 
-    return db.query(
-      _tabela,
-      where: condicoes.join(' AND '),
-      whereArgs: argumentos,
-      orderBy: 'nome COLLATE NOCASE ASC',
-      limit: limite,
-      offset: pagina * limite,
+    return db.rawQuery(
+      '''
+      SELECT i.*
+      FROM $_tabela i
+      INNER JOIN $_tabelaCatalogos c
+        ON c.id = i.catalogo_id
+      WHERE ${condicoes.join(' AND ')}
+      ORDER BY i.nome COLLATE NOCASE ASC
+      LIMIT ? OFFSET ?
+      ''',
+      [
+        ...argumentos,
+        limite,
+        pagina * limite,
+      ],
     );
   }
 
-  /// Retorna a quantidade de registros do provedor.
+  /// Conta conteúdos do catálogo ativo.
   Future<int> contarItens({
     String provedorId = 'padrao',
     String? tipo,
   }) async {
     final db = await database;
 
+    final condicoes = <String>[
+      'c.provedor_id = ?',
+      'c.ativo = 1',
+    ];
+
+    final argumentos = <Object?>[provedorId];
+
+    if (tipo != null && tipo.isNotEmpty) {
+      condicoes.add('i.tipo = ?');
+      argumentos.add(tipo);
+    }
+
     final resultado = await db.rawQuery(
-      tipo == null
-          ? 'SELECT COUNT(*) AS total FROM $_tabela WHERE provedor_id = ?'
-          : 'SELECT COUNT(*) AS total FROM $_tabela WHERE provedor_id = ? AND tipo = ?',
-      tipo == null ? [provedorId] : [provedorId, tipo],
+      '''
+      SELECT COUNT(*) AS total
+      FROM $_tabela i
+      INNER JOIN $_tabelaCatalogos c
+        ON c.id = i.catalogo_id
+      WHERE ${condicoes.join(' AND ')}
+      ''',
+      argumentos,
     );
 
     return Sqflite.firstIntValue(resultado) ?? 0;
   }
 
-  /// Remove somente o catálogo do provedor informado.
+  /// Remove todas as versões do provedor informado.
   Future<int> limparCatalogo({
     String provedorId = 'padrao',
   }) async {
     final db = await database;
 
-    return db.delete(
-      _tabela,
-      where: 'provedor_id = ?',
-      whereArgs: [provedorId],
-    );
+    return db.transaction((txn) async {
+      final resultado = await txn.query(
+        _tabelaCatalogos,
+        columns: ['id'],
+        where: 'provedor_id = ?',
+        whereArgs: [provedorId],
+      );
+
+      int removidos = 0;
+
+      for (final catalogo in resultado) {
+        final id = catalogo['id'] as int;
+
+        removidos += await txn.delete(
+          _tabela,
+          where: 'catalogo_id = ?',
+          whereArgs: [id],
+        );
+      }
+
+      await txn.delete(
+        _tabelaCatalogos,
+        where: 'provedor_id = ?',
+        whereArgs: [provedorId],
+      );
+
+      return removidos;
+    });
   }
 
   /// Fecha a conexão com o banco.
