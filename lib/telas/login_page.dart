@@ -1,3 +1,6 @@
+
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../playlist/sincronizador_playlist.dart';
@@ -51,7 +54,9 @@ class _LoginPageState extends State<LoginPage> {
       if (uri == null ||
           !uri.hasAuthority ||
           (uri.scheme != 'http' && uri.scheme != 'https')) {
-        mostrarMensagem('Informe uma URL M3U válida, iniciando com http:// ou https://.');
+        mostrarMensagem(
+          'Informe uma URL M3U válida, iniciando com http:// ou https://.',
+        );
         return;
       }
 
@@ -78,49 +83,59 @@ class _LoginPageState extends State<LoginPage> {
 
     final sincronizador = SincronizadorPlaylist();
 
+    ImportacaoPlaylist? importacao;
+
     try {
-      final total = await sincronizador.sincronizar(
+      // Aguarda somente o primeiro lote ser gravado.
+      // A importação completa continua em segundo plano.
+      importacao =
+          await sincronizador.iniciarImportacaoProgressiva(
         endereco,
         provedorId: 'padrao',
       );
 
-      if (!mounted) return;
-
-      if (total <= 0) {
-        mostrarMensagem('A lista não possui conteúdos válidos.');
+      if (!mounted) {
+        // A Home não poderá assumir a importação.
+        // O dispose aguarda a conclusão antes de fechar os recursos.
+        unawaited(importacao.dispose());
         return;
       }
 
-      mostrarMensagem('Lista importada com sucesso: $total conteúdos.');
+      final idCatalogo = importacao.catalogoId;
 
-      await Future.delayed(const Duration(milliseconds: 700));
-
-      if (!mounted) return;
-
+      // A partir daqui, a Home assume a responsabilidade
+      // de acompanhar e liberar a importação.
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (context) => const HomePage(),
+          builder: (_) => HomePage(
+            catalogoId: idCatalogo,
+            importacao: importacao!,
+          ),
         ),
       );
     } catch (erro) {
+      if (importacao != null) {
+        unawaited(importacao.dispose());
+      } else {
+        await sincronizador.dispose();
+      }
+
       if (!mounted) return;
 
       mostrarMensagem(
-        'Não foi possível importar a lista: ${erro.toString()}',
+        'Não foi possível iniciar a importação: ${erro.toString()}',
       );
-    } finally {
-      sincronizador.dispose();
 
-      if (mounted) {
-        setState(() {
-          processando = false;
-        });
-      }
+      setState(() {
+        processando = false;
+      });
     }
   }
 
   void mostrarMensagem(String mensagem) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(mensagem)),
     );
@@ -309,7 +324,7 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
                         SizedBox(width: 12),
-                        Text('IMPORTANDO LISTA...'),
+                        Text('PREPARANDO CATÁLOGO...'),
                       ],
                     )
                   : const Text(
