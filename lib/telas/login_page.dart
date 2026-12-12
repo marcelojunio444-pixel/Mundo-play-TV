@@ -1,5 +1,7 @@
-
 import 'package:flutter/material.dart';
+
+import '../playlist/sincronizador_playlist.dart';
+import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -22,6 +24,7 @@ class _LoginPageState extends State<LoginPage> {
   bool usarM3U = false;
   bool mostrarSenha = false;
   bool salvarDados = false;
+  bool processando = false;
 
   @override
   void dispose() {
@@ -32,24 +35,89 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void entrar() {
+  Future<void> entrar() async {
+    if (processando) return;
+
     if (usarM3U) {
-      if (m3uController.text.trim().isEmpty) {
+      final endereco = m3uController.text.trim();
+
+      if (endereco.isEmpty) {
         mostrarMensagem('Informe o endereço da sua lista M3U.');
         return;
       }
-    } else {
-      if (servidorController.text.trim().isEmpty ||
-          usuarioController.text.trim().isEmpty ||
-          senhaController.text.isEmpty) {
-        mostrarMensagem('Preencha servidor, usuário e senha.');
+
+      final uri = Uri.tryParse(endereco);
+
+      if (uri == null ||
+          !uri.hasAuthority ||
+          (uri.scheme != 'http' && uri.scheme != 'https')) {
+        mostrarMensagem('Informe uma URL M3U válida, iniciando com http:// ou https://.');
         return;
       }
+
+      await importarM3U(endereco);
+      return;
+    }
+
+    if (servidorController.text.trim().isEmpty ||
+        usuarioController.text.trim().isEmpty ||
+        senhaController.text.isEmpty) {
+      mostrarMensagem('Preencha servidor, usuário e senha.');
+      return;
     }
 
     mostrarMensagem(
-      'Dados preenchidos. A autenticação real será integrada na próxima etapa.',
+      'A autenticação por usuário e senha será integrada em outra etapa.',
     );
+  }
+
+  Future<void> importarM3U(String endereco) async {
+    setState(() {
+      processando = true;
+    });
+
+    final sincronizador = SincronizadorPlaylist();
+
+    try {
+      final total = await sincronizador.sincronizar(
+        endereco,
+        provedorId: 'padrao',
+      );
+
+      if (!mounted) return;
+
+      if (total <= 0) {
+        mostrarMensagem('A lista não possui conteúdos válidos.');
+        return;
+      }
+
+      mostrarMensagem('Lista importada com sucesso: $total conteúdos.');
+
+      await Future.delayed(const Duration(milliseconds: 700));
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const HomePage(),
+        ),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'Não foi possível importar a lista: ${erro.toString()}',
+      );
+    } finally {
+      sincronizador.dispose();
+
+      if (mounted) {
+        setState(() {
+          processando = false;
+        });
+      }
+    }
   }
 
   void mostrarMensagem(String mensagem) {
@@ -79,6 +147,7 @@ class _LoginPageState extends State<LoginPage> {
           controller: controller,
           obscureText: senha && !mostrarSenha,
           keyboardType: teclado,
+          enabled: !processando,
           style: const TextStyle(color: Colors.white),
           decoration: InputDecoration(
             filled: true,
@@ -199,11 +268,13 @@ class _LoginPageState extends State<LoginPage> {
           const SizedBox(height: 16),
           CheckboxListTile(
             value: salvarDados,
-            onChanged: (valor) {
-              setState(() {
-                salvarDados = valor ?? false;
-              });
-            },
+            onChanged: processando
+                ? null
+                : (valor) {
+                    setState(() {
+                      salvarDados = valor ?? false;
+                    });
+                  },
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             activeColor: verde,
@@ -216,21 +287,38 @@ class _LoginPageState extends State<LoginPage> {
           SizedBox(
             height: 52,
             child: ElevatedButton(
-              onPressed: entrar,
+              onPressed: processando ? null : entrar,
               style: ElevatedButton.styleFrom(
                 backgroundColor: roxo,
                 foregroundColor: Colors.white,
+                disabledBackgroundColor: roxo.withValues(alpha: 0.5),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text(
-                'ENTRAR',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
+              child: processando
+                  ? const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        ),
+                        SizedBox(width: 12),
+                        Text('IMPORTANDO LISTA...'),
+                      ],
+                    )
+                  : const Text(
+                      'ENTRAR',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1,
+                      ),
+                    ),
             ),
           ),
           const SizedBox(height: 18),
@@ -253,7 +341,7 @@ class _LoginPageState extends State<LoginPage> {
     VoidCallback aoTocar,
   ) {
     return GestureDetector(
-      onTap: aoTocar,
+      onTap: processando ? null : aoTocar,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 13),
         decoration: BoxDecoration(
