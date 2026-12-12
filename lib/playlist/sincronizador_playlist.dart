@@ -21,7 +21,13 @@ class SincronizadorPlaylist {
         _carregadorProprio = carregador == null,
         _bancoProprio = banco == null;
 
-  /// Carrega a playlist e salva os conteúdos em lotes.
+  /// Carrega a playlist em um catálogo temporário.
+  ///
+  /// O catálogo atual só é substituído depois que
+  /// todo o carregamento termina com sucesso.
+  ///
+  /// Se ocorrer uma falha, o catálogo temporário
+  /// é descartado e o catálogo anterior é preservado.
   Future<int> sincronizar(
     String endereco, {
     String provedorId = 'padrao',
@@ -29,28 +35,57 @@ class SincronizadorPlaylist {
     void Function(int totalSalvo)? aoSalvar,
   }) async {
     if (endereco.trim().isEmpty) {
-      throw ArgumentError('O endereço da playlist é obrigatório.');
+      throw ArgumentError(
+        'O endereço da playlist é obrigatório.',
+      );
     }
 
     if (provedorId.trim().isEmpty) {
-      throw ArgumentError('O identificador do provedor é obrigatório.');
+      throw ArgumentError(
+        'O identificador do provedor é obrigatório.',
+      );
     }
 
     if (tamanhoLote <= 0) {
-      throw ArgumentError('O tamanho do lote deve ser maior que zero.');
+      throw ArgumentError(
+        'O tamanho do lote deve ser maior que zero.',
+      );
     }
 
-    final lote = <ItemPlaylist>[];
-    int totalSalvo = 0;
+    int? catalogoId;
 
-    await for (final item in _carregador.carregar(endereco)) {
-      lote.add(item);
+    try {
+      catalogoId = await _banco.iniciarCatalogo(
+        provedorId: provedorId,
+      );
 
-      if (lote.length >= tamanhoLote) {
-        final int quantidade = await _banco.salvarLote(
+      final lote = <ItemPlaylist>[];
+      int totalSalvo = 0;
+
+      await for (final item in _carregador.carregar(endereco)) {
+        lote.add(item);
+
+        if (lote.length >= tamanhoLote) {
+          final quantidade = await _banco.salvarLote(
+            List<ItemPlaylist>.from(lote),
+            provedorId: provedorId,
+            tamanhoLote: tamanhoLote,
+            catalogoId: catalogoId,
+          );
+
+          totalSalvo += quantidade;
+          lote.clear();
+
+          aoSalvar?.call(totalSalvo);
+        }
+      }
+
+      if (lote.isNotEmpty) {
+        final quantidade = await _banco.salvarLote(
           List<ItemPlaylist>.from(lote),
           provedorId: provedorId,
           tamanhoLote: tamanhoLote,
+          catalogoId: catalogoId,
         );
 
         totalSalvo += quantidade;
@@ -58,22 +93,38 @@ class SincronizadorPlaylist {
 
         aoSalvar?.call(totalSalvo);
       }
-    }
 
-    if (lote.isNotEmpty) {
-      final int quantidade = await _banco.salvarLote(
-        List<ItemPlaylist>.from(lote),
+      // Uma playlist vazia nunca substitui o catálogo atual.
+      if (totalSalvo == 0) {
+        await _banco.descartarCatalogo(
+          provedorId: provedorId,
+          catalogoId: catalogoId,
+        );
+
+        return 0;
+      }
+
+      // Só publica a nova versão depois do carregamento completo.
+      await _banco.ativarCatalogo(
         provedorId: provedorId,
-        tamanhoLote: tamanhoLote,
+        catalogoId: catalogoId,
       );
 
-      totalSalvo += quantidade;
-      lote.clear();
+      return totalSalvo;
+    } catch (erro, pilha) {
+      if (catalogoId != null) {
+        try {
+          await _banco.descartarCatalogo(
+            provedorId: provedorId,
+            catalogoId: catalogoId,
+          );
+        } catch (_) {
+          // Preserva o erro original da sincronização.
+        }
+      }
 
-      aoSalvar?.call(totalSalvo);
+      Error.throwWithStackTrace(erro, pilha);
     }
-
-    return totalSalvo;
   }
 
   /// Libera somente os recursos criados por esta classe.
