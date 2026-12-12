@@ -20,11 +20,13 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> {
-  late final VideoPlayerController _controller;
+  VideoPlayerController? _controller;
 
   bool _carregando = true;
   bool _telaCheia = false;
   String? _erro;
+
+  int _tentativa = 0;
 
   static const Color verde = Color(0xFF00E5A0);
 
@@ -35,6 +37,23 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _iniciarPlayer() async {
+    final tentativaAtual = ++_tentativa;
+
+    final anterior = _controller;
+    _controller = null;
+
+    if (anterior != null) {
+      anterior.removeListener(_atualizarEstado);
+      await anterior.dispose();
+    }
+
+    if (!mounted || tentativaAtual != _tentativa) return;
+
+    setState(() {
+      _carregando = true;
+      _erro = null;
+    });
+
     try {
       final uri = Uri.tryParse(widget.url);
 
@@ -44,23 +63,25 @@ class _PlayerPageState extends State<PlayerPage> {
         throw Exception('Endereço de vídeo inválido.');
       }
 
-      _controller = VideoPlayerController.networkUrl(uri);
+      final novoController =
+          VideoPlayerController.networkUrl(uri);
 
-      _controller.addListener(_atualizarEstado);
+      _controller = novoController;
+      novoController.addListener(_atualizarEstado);
 
-      await _controller.initialize();
+      await novoController.initialize();
 
-      if (!mounted) return;
+      if (!mounted || tentativaAtual != _tentativa) return;
 
-      await _controller.play();
+      await novoController.play();
 
-      if (!mounted) return;
+      if (!mounted || tentativaAtual != _tentativa) return;
 
       setState(() {
         _carregando = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || tentativaAtual != _tentativa) return;
 
       setState(() {
         _carregando = false;
@@ -72,9 +93,12 @@ class _PlayerPageState extends State<PlayerPage> {
   void _atualizarEstado() {
     if (!mounted) return;
 
-    if (_controller.value.hasError) {
+    final controller = _controller;
+    if (controller == null) return;
+
+    if (controller.value.hasError) {
       setState(() {
-        _erro = _controller.value.errorDescription ??
+        _erro = controller.value.errorDescription ??
             'Erro durante a reprodução.';
         _carregando = false;
       });
@@ -84,23 +108,34 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _alternarReproducao() async {
-    if (!_controller.value.isInitialized) return;
+    final controller = _controller;
 
-    if (_controller.value.isPlaying) {
-      await _controller.pause();
+    if (controller == null ||
+        !controller.value.isInitialized) {
+      return;
+    }
+
+    if (controller.value.isPlaying) {
+      await controller.pause();
     } else {
-      await _controller.play();
+      await controller.play();
     }
   }
 
   Future<void> _avancar(int segundos) async {
-    if (!_controller.value.isInitialized) return;
+    final controller = _controller;
 
-    final valor = _controller.value;
+    if (controller == null ||
+        !controller.value.isInitialized) {
+      return;
+    }
+
+    final valor = controller.value;
 
     if (valor.duration <= Duration.zero) return;
 
-    final destino = valor.position + Duration(seconds: segundos);
+    final destino =
+        valor.position + Duration(seconds: segundos);
 
     final limitado = destino < Duration.zero
         ? Duration.zero
@@ -108,7 +143,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ? valor.duration
             : destino;
 
-    await _controller.seekTo(limitado);
+    await controller.seekTo(limitado);
   }
 
   Future<void> _alternarTelaCheia() async {
@@ -117,24 +152,20 @@ class _PlayerPageState extends State<PlayerPage> {
         SystemUiMode.edgeToEdge,
       );
 
-      await SystemChrome.setPreferredOrientations(
-        [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-      );
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     } else {
       await SystemChrome.setEnabledSystemUIMode(
         SystemUiMode.immersiveSticky,
       );
 
-      await SystemChrome.setPreferredOrientations(
-        [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-      );
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
     }
 
     if (!mounted) return;
@@ -159,8 +190,10 @@ class _PlayerPageState extends State<PlayerPage> {
         '${segundos.toString().padLeft(2, '0')}';
   }
 
-  Widget _construirControles() {
-    final valor = _controller.value;
+  Widget _construirControles(
+    VideoPlayerController controller,
+  ) {
+    final valor = controller.value;
     final duracao = valor.duration;
     final posicao = valor.position;
 
@@ -180,7 +213,9 @@ class _PlayerPageState extends State<PlayerPage> {
             children: [
               IconButton(
                 tooltip: 'Voltar 10 segundos',
-                onPressed: aoVivo ? null : () => _avancar(-10),
+                onPressed: aoVivo
+                    ? null
+                    : () => _avancar(-10),
                 icon: const Icon(
                   Icons.replay_10,
                   color: Colors.white,
@@ -189,7 +224,9 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
               const SizedBox(width: 20),
               IconButton(
-                tooltip: valor.isPlaying ? 'Pausar' : 'Reproduzir',
+                tooltip: valor.isPlaying
+                    ? 'Pausar'
+                    : 'Reproduzir',
                 onPressed: _alternarReproducao,
                 icon: Icon(
                   valor.isPlaying
@@ -202,7 +239,9 @@ class _PlayerPageState extends State<PlayerPage> {
               const SizedBox(width: 20),
               IconButton(
                 tooltip: 'Avançar 10 segundos',
-                onPressed: aoVivo ? null : () => _avancar(10),
+                onPressed: aoVivo
+                    ? null
+                    : () => _avancar(10),
                 icon: const Icon(
                   Icons.forward_10,
                   color: Colors.white,
@@ -232,21 +271,26 @@ class _PlayerPageState extends State<PlayerPage> {
               activeColor: verde,
               inactiveColor: Colors.white24,
               onChanged: (valor) {
-                _controller.seekTo(
+                controller.seekTo(
                   Duration(milliseconds: valor.toInt()),
                 );
               },
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment:
+                  MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   _formatarTempo(posicao),
-                  style: const TextStyle(color: Colors.white70),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                  ),
                 ),
                 Text(
                   _formatarTempo(duracao),
-                  style: const TextStyle(color: Colors.white70),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                  ),
                 ),
               ],
             ),
@@ -254,7 +298,9 @@ class _PlayerPageState extends State<PlayerPage> {
           Align(
             alignment: Alignment.centerRight,
             child: IconButton(
-              tooltip: _telaCheia ? 'Sair da tela cheia' : 'Tela cheia',
+              tooltip: _telaCheia
+                  ? 'Sair da tela cheia'
+                  : 'Tela cheia',
               onPressed: _alternarTelaCheia,
               icon: Icon(
                 _telaCheia
@@ -272,6 +318,8 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    _tentativa++;
+
     if (_telaCheia) {
       unawaited(
         SystemChrome.setEnabledSystemUIMode(
@@ -280,19 +328,20 @@ class _PlayerPageState extends State<PlayerPage> {
       );
 
       unawaited(
-        SystemChrome.setPreferredOrientations(
-          [
-            DeviceOrientation.portraitUp,
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
-          ],
-        ),
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]),
       );
     }
 
-    if (!_carregando || _erro != null) {
-      _controller.removeListener(_atualizarEstado);
-      unawaited(_controller.dispose());
+    final controller = _controller;
+    _controller = null;
+
+    if (controller != null) {
+      controller.removeListener(_atualizarEstado);
+      unawaited(controller.dispose());
     }
 
     super.dispose();
@@ -300,6 +349,11 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+
+    final pronto = controller != null &&
+        controller.value.isInitialized;
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: _telaCheia
@@ -315,7 +369,9 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
       body: Center(
         child: _carregando
-            ? const CircularProgressIndicator(color: verde)
+            ? const CircularProgressIndicator(
+                color: verde,
+              )
             : _erro != null
                 ? Padding(
                     padding: const EdgeInsets.all(24),
@@ -331,40 +387,43 @@ class _PlayerPageState extends State<PlayerPage> {
                         Text(
                           _erro!,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.white70),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                          ),
                         ),
                         const SizedBox(height: 20),
                         ElevatedButton(
-                          onPressed: () {
-                            setState(() {
-                              _carregando = true;
-                              _erro = null;
-                            });
-
-                            _iniciarPlayer();
-                          },
-                          child: const Text('Tentar novamente'),
+                          onPressed: _iniciarPlayer,
+                          child: const Text(
+                            'Tentar novamente',
+                          ),
                         ),
                       ],
                     ),
                   )
-                : Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Center(
-                          child: AspectRatio(
-                            aspectRatio:
-                                _controller.value.aspectRatio > 0
-                                    ? _controller.value.aspectRatio
-                                    : 16 / 9,
-                            child: VideoPlayer(_controller),
+                : pronto
+                    ? Column(
+                        mainAxisAlignment:
+                            MainAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Center(
+                              child: AspectRatio(
+                                aspectRatio:
+                                    controller.value.aspectRatio > 0
+                                        ? controller.value.aspectRatio
+                                        : 16 / 9,
+                                child: VideoPlayer(controller),
+                              ),
+                            ),
                           ),
-                        ),
+                          _construirControles(controller),
+                        ],
+                      )
+                    : const Text(
+                        'Não foi possível iniciar o player.',
+                        style: TextStyle(color: Colors.white),
                       ),
-                      _construirControles(),
-                    ],
-                  ),
       ),
     );
   }
