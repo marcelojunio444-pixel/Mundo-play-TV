@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,9 +32,12 @@ class _HomePageState extends State<HomePage> {
   bool importacaoConcluida = false;
   int paginaDestaque = 0;
 
+  int? catalogoAtualId;
   String? erroImportacao;
 
   late Future<Map<String, int>> contagens;
+  Future<int?>? _catalogoDefinitivo;
+
   Timer? _timerAtualizacao;
 
   final List<Map<String, dynamic>> destaques = [
@@ -84,6 +86,10 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
 
+    catalogoAtualId = widget.catalogoId;
+
+    _catalogoDefinitivo = _resolverCatalogoDefinitivo();
+
     contagens = carregarContagens();
 
     _acompanharImportacao();
@@ -98,20 +104,50 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Aguarda a importação terminar e identifica o catálogo
+  /// que realmente ficou ativo no banco.
+  ///
+  /// Em caso de falha, retorna o catálogo anterior preservado.
+  Future<int?> _resolverCatalogoDefinitivo() async {
+    try {
+      await widget.importacao.conclusao;
+    } catch (_) {
+      // A falha será apresentada por _acompanharImportacao.
+    }
+
+    try {
+      return await banco.obterCatalogoAtivoId(
+        provedorId: 'padrao',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, int>> carregarContagens() async {
+    final id = catalogoAtualId;
+
+    if (id == null) {
+      return {
+        'canal': 0,
+        'filme': 0,
+        'serie': 0,
+      };
+    }
+
     final resultados = await Future.wait([
       banco.contarItensCatalogo(
-        catalogoId: widget.catalogoId,
+        catalogoId: id,
         provedorId: 'padrao',
         tipo: 'canal',
       ),
       banco.contarItensCatalogo(
-        catalogoId: widget.catalogoId,
+        catalogoId: id,
         provedorId: 'padrao',
         tipo: 'filme',
       ),
       banco.contarItensCatalogo(
-        catalogoId: widget.catalogoId,
+        catalogoId: id,
         provedorId: 'padrao',
         tipo: 'serie',
       ),
@@ -136,9 +172,12 @@ class _HomePageState extends State<HomePage> {
     try {
       final total = await widget.importacao.conclusao;
 
+      final idDefinitivo = await _catalogoDefinitivo;
+
       if (!mounted) return;
 
       setState(() {
+        catalogoAtualId = idDefinitivo;
         importacaoConcluida = true;
         erroImportacao = null;
         contagens = carregarContagens();
@@ -148,22 +187,23 @@ class _HomePageState extends State<HomePage> {
         'Importação concluída: $total conteúdos.',
       );
     } catch (erro) {
+      final idAnterior = await _catalogoDefinitivo;
+
       if (!mounted) return;
 
       setState(() {
+        catalogoAtualId = idAnterior;
         importacaoConcluida = true;
         erroImportacao = erro.toString();
         contagens = carregarContagens();
       });
 
       mostrarMensagem(
-        'A importação não foi concluída. '
-        'O catálogo anterior foi preservado. '
-        'Verifique a conexão e tente novamente.',
+        idAnterior != null
+            ? 'A importação falhou. O catálogo anterior foi recuperado.'
+            : 'A importação falhou e não existe um catálogo anterior.',
       );
     } finally {
-      // Libera o carregador e o banco do sincronizador
-      // somente depois que a importação terminar.
       await widget.importacao.dispose();
     }
   }
@@ -187,7 +227,8 @@ class _HomePageState extends State<HomePage> {
         builder: (context) => CatalogoPage(
           titulo: categoria['nome'] as String,
           tipo: categoria['tipo'] as String,
-          catalogoId: widget.catalogoId,
+          catalogoId: catalogoAtualId ?? widget.catalogoId,
+          catalogoDefinitivo: _catalogoDefinitivo!,
         ),
       ),
     );
@@ -450,8 +491,9 @@ class _HomePageState extends State<HomePage> {
     String mensagem;
 
     if (erroImportacao != null) {
-      mensagem =
-          'A importação falhou. O catálogo anterior foi preservado.';
+      mensagem = catalogoAtualId != null
+          ? 'A importação falhou. O catálogo anterior está disponível.'
+          : 'A importação falhou. Nenhum catálogo está disponível.';
     } else if (!importacaoConcluida) {
       mensagem =
           'Importação em andamento: $totalGeral conteúdos já disponíveis.';
@@ -623,10 +665,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _timerAtualizacao?.cancel();
 
-    // Se a Home for fechada antes do fim, a importação
-    // continua e libera os recursos quando terminar.
     unawaited(widget.importacao.dispose());
-
     unawaited(banco.fechar());
 
     super.dispose();
@@ -711,12 +750,14 @@ class CatalogoPage extends StatefulWidget {
   final String titulo;
   final String tipo;
   final int catalogoId;
+  final Future<int?> catalogoDefinitivo;
 
   const CatalogoPage({
     super.key,
     required this.titulo,
     required this.tipo,
     required this.catalogoId,
+    required this.catalogoDefinitivo,
   });
 
   @override
@@ -737,7 +778,10 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
   final List<Map<String, Object?>> itens = [];
 
+  int? catalogoIdAtual;
   int pagina = 0;
+  int _versaoConsulta = 0;
+
   bool carregando = false;
   bool temMais = true;
 
@@ -747,11 +791,51 @@ class _CatalogoPageState extends State<CatalogoPage> {
   @override
   void initState() {
     super.initState();
+
+    catalogoIdAtual = widget.catalogoId;
+
     carregarItens();
+
+    widget.catalogoDefinitivo.then(
+      _aplicarCatalogoDefinitivo,
+    );
+  }
+
+  /// Se a importação falhar, troca o catálogo temporário
+  /// pelo catálogo anterior que continua ativo no banco.
+  void _aplicarCatalogoDefinitivo(int? idDefinitivo) {
+    if (!mounted || idDefinitivo == catalogoIdAtual) {
+      return;
+    }
+
+    setState(() {
+      _versaoConsulta++;
+      catalogoIdAtual = idDefinitivo;
+      itens.clear();
+      pagina = 0;
+      temMais = idDefinitivo != null;
+      carregando = false;
+      erro = null;
+    });
+
+    if (idDefinitivo != null) {
+      carregarItens();
+    }
   }
 
   Future<void> carregarItens({bool reiniciar = false}) async {
     if (carregando) return;
+
+    final id = catalogoIdAtual;
+
+    if (id == null) {
+      setState(() {
+        itens.clear();
+        temMais = false;
+        carregando = false;
+      });
+      return;
+    }
 
     if (reiniciar) {
       itens.clear();
@@ -761,6 +845,8 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
     if (!temMais) return;
 
+    final versaoConsulta = ++_versaoConsulta;
+
     setState(() {
       carregando = true;
       erro = null;
@@ -768,7 +854,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
     try {
       final novosItens = await banco.buscarPaginaCatalogo(
-        catalogoId: widget.catalogoId,
+        catalogoId: id,
         provedorId: 'padrao',
         tipo: widget.tipo,
         pesquisa: pesquisa.isEmpty ? null : pesquisa,
@@ -776,7 +862,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
         pagina: pagina,
       );
 
-      if (!mounted) return;
+      if (!mounted || versaoConsulta != _versaoConsulta) {
+        return;
+      }
 
       setState(() {
         itens.addAll(novosItens);
@@ -785,7 +873,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
         carregando = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || versaoConsulta != _versaoConsulta) {
+        return;
+      }
 
       setState(() {
         erro = 'Não foi possível carregar o catálogo: $e';
@@ -795,6 +885,8 @@ class _CatalogoPageState extends State<CatalogoPage> {
   }
 
   void pesquisar() {
+    if (carregando) return;
+
     pesquisa = pesquisaController.text.trim();
     carregarItens(reiniciar: true);
   }
