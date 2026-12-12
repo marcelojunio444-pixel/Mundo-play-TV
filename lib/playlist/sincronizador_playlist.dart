@@ -1,5 +1,5 @@
 
-import 'package:mundo_play_tv/dados/banco_dados.dart';
+import 'package:mundo_play_tv/banco_dados.dart';
 import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 import 'package:mundo_play_tv/playlist/carregador_playlist.dart';
 
@@ -22,10 +22,6 @@ class SincronizadorPlaylist {
         _bancoProprio = banco == null;
 
   /// Carrega a playlist e salva os conteúdos em lotes.
-  ///
-  /// Retorna a quantidade de registros processados.
-  ///
-  /// O catálogo antigo não é apagado durante a operação.
   Future<int> sincronizar(
     String endereco, {
     String provedorId = 'padrao',
@@ -51,7 +47,7 @@ class SincronizadorPlaylist {
       lote.add(item);
 
       if (lote.length >= tamanhoLote) {
-        final quantidade = await _banco.salvarLote(
+        final int quantidade = await _banco.salvarLote(
           List<ItemPlaylist>.from(lote),
           provedorId: provedorId,
           tamanhoLote: tamanhoLote,
@@ -64,9 +60,8 @@ class SincronizadorPlaylist {
       }
     }
 
-    // Salva os registros restantes do último lote.
     if (lote.isNotEmpty) {
-      final quantidade = await _banco.salvarLote(
+      final int quantidade = await _banco.salvarLote(
         List<ItemPlaylist>.from(lote),
         provedorId: provedorId,
         tamanhoLote: tamanhoLote,
