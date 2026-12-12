@@ -1,6 +1,6 @@
-
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
@@ -30,11 +30,17 @@ class CarregadorPlaylist {
     this.tempoLimite = tempoLimitePadrao,
   })  : _cliente = cliente ?? http.Client(),
         _clienteProprio = cliente == null,
-        _analisador = analisador ?? AnalisadorPlaylist();
+        _analisador = analisador ?? AnalisadorPlaylist() {
+    if (tempoLimite <= Duration.zero) {
+      throw ArgumentError(
+        'O tempo limite deve ser maior que zero.',
+      );
+    }
+  }
 
   Stream<ItemPlaylist> carregar(String endereco) async* {
     if (_encerrado) {
-      throw StateError(
+      throw const ErroCarregamentoPlaylist(
         'O carregador já foi encerrado.',
       );
     }
@@ -44,12 +50,6 @@ class CarregadorPlaylist {
     if (url.isEmpty) {
       throw const ErroCarregamentoPlaylist(
         'Informe o endereço da playlist.',
-      );
-    }
-
-    if (tempoLimite <= Duration.zero) {
-      throw ArgumentError(
-        'O tempo limite deve ser maior que zero.',
       );
     }
 
@@ -81,8 +81,10 @@ class CarregadorPlaylist {
 
       if (resposta.statusCode < 200 ||
           resposta.statusCode >= 300) {
+        await resposta.stream.listen((_) {}).cancel();
+
         throw ErroCarregamentoPlaylist(
-          'Erro HTTP ${resposta.statusCode} ao acessar a playlist.',
+          _mensagemHttp(resposta.statusCode),
         );
       }
 
@@ -107,18 +109,34 @@ class CarregadorPlaylist {
 
       String? linhaExtinf;
       int totalProcessado = 0;
+      int numeroLinha = 0;
 
       await for (final linhaOriginal in linhas) {
-        final linha = linhaOriginal.trim();
+        numeroLinha++;
+
+        final linha = linhaOriginal
+            .replaceFirst('\uFEFF', '')
+            .trim();
 
         if (linha.isEmpty) {
           continue;
         }
 
+        // Detecta páginas HTML devolvidas no lugar da playlist.
+        if (_pareceHtml(linha)) {
+          throw ErroCarregamentoPlaylist(
+            'O servidor devolveu uma página HTML em vez da '
+            'playlist M3U. Verifique autenticação, endereço '
+            'e possíveis bloqueios do servidor '
+            '(linha $numeroLinha).',
+          );
+        }
+
         if (linha.startsWith('#EXTINF:')) {
           if (linhaExtinf != null) {
-            throw const ErroCarregamentoPlaylist(
-              'Registro incompleto: um EXTINF não possui URL.',
+            throw ErroCarregamentoPlaylist(
+              'Registro incompleto: um EXTINF não possui URL '
+              'antes da próxima entrada (linha $numeroLinha).',
             );
           }
 
@@ -141,6 +159,15 @@ class CarregadorPlaylist {
 
         linhaExtinf = null;
 
+        if (resultado.linhasInvalidas > 0 ||
+            resultado.total != 1) {
+          throw ErroCarregamentoPlaylist(
+            'Registro M3U inválido ou incompatível com o '
+            'analisador (linha $numeroLinha). '
+            'Verifique os atributos, o nome e a URL do conteúdo.',
+          );
+        }
+
         final itens = <ItemPlaylist>[
           ...resultado.canais,
           ...resultado.filmes,
@@ -148,52 +175,105 @@ class CarregadorPlaylist {
           ...resultado.naoClassificados,
         ];
 
-        if (itens.isEmpty) {
-          throw const ErroCarregamentoPlaylist(
-            'Não foi possível interpretar um conteúdo da playlist.',
+        if (itens.length != 1) {
+          throw ErroCarregamentoPlaylist(
+            'O registro da linha $numeroLinha não gerou '
+            'exatamente um conteúdo válido.',
           );
         }
 
-        for (final item in itens) {
-          totalProcessado++;
-          yield item;
-        }
+        totalProcessado++;
+
+        yield itens.single;
       }
 
       if (linhaExtinf != null) {
-        throw const ErroCarregamentoPlaylist(
-          'A playlist terminou com um registro sem URL.',
+        throw ErroCarregamentoPlaylist(
+          'Playlist incompleta: o último EXTINF não possui '
+          'endereço (linha $numeroLinha).',
         );
       }
 
       if (totalProcessado == 0) {
         throw const ErroCarregamentoPlaylist(
-          'Nenhum conteúdo válido foi encontrado na playlist.',
+          'A resposta do servidor não contém registros M3U '
+          'válidos. Verifique se o endereço retorna uma '
+          'playlist e não uma página de autenticação ou erro.',
         );
       }
     } on ErroCarregamentoPlaylist {
       rethrow;
     } on TimeoutException {
       throw const ErroCarregamentoPlaylist(
-        'O servidor demorou demais para responder.',
+        'Tempo limite excedido: o servidor demorou demais '
+        'para responder ou interrompeu o envio da playlist.',
       );
-    } on http.ClientException {
-      throw const ErroCarregamentoPlaylist(
-        'Falha na conexão com o servidor.',
+    } on SocketException catch (erro) {
+      throw ErroCarregamentoPlaylist(
+        'Falha de rede: ${erro.message}. '
+        'Verifique a conexão, o DNS e a disponibilidade do servidor.',
+      );
+    } on http.ClientException catch (erro) {
+      throw ErroCarregamentoPlaylist(
+        'Falha na comunicação HTTP: ${erro.message}. '
+        'Verifique a conexão com o servidor.',
       );
     } on FormatException {
       throw const ErroCarregamentoPlaylist(
-        'Não foi possível interpretar a codificação da playlist.',
+        'Erro de codificação: não foi possível interpretar '
+        'o texto recebido. Verifique o charset da playlist.',
       );
-    } catch (_) {
-      throw const ErroCarregamentoPlaylist(
-        'Ocorreu um erro inesperado ao carregar a playlist.',
+    } catch (erro) {
+      throw ErroCarregamentoPlaylist(
+        'Erro inesperado durante a importação: '
+        '${erro.runtimeType}. Consulte o diagnóstico técnico.',
       );
     }
   }
 
+  bool _pareceHtml(String linha) {
+    final texto = linha.toLowerCase();
+
+    return texto.startsWith('<!doctype html') ||
+        texto.startsWith('<html') ||
+        texto.startsWith('<head') ||
+        texto.startsWith('<body');
+  }
+
+  String _mensagemHttp(int statusCode) {
+    switch (statusCode) {
+      case 400:
+        return 'HTTP 400: o servidor considerou a requisição inválida.';
+
+      case 401:
+        return 'HTTP 401: autenticação necessária ou credenciais rejeitadas.';
+
+      case 403:
+        return 'HTTP 403: acesso negado pelo servidor. Verifique '
+            'as permissões e restrições do provedor.';
+
+      case 404:
+        return 'HTTP 404: playlist não encontrada no endereço informado.';
+
+      case 408:
+        return 'HTTP 408: o servidor encerrou a requisição por tempo excedido.';
+
+      case 429:
+        return 'HTTP 429: muitas requisições. O servidor limitou o acesso.';
+
+      default:
+        if (statusCode >= 500) {
+          return 'HTTP $statusCode: falha no servidor do provedor.';
+        }
+
+        return 'HTTP $statusCode: o servidor recusou a requisição.';
+    }
+  }
+
   void dispose() {
-    if (_encerrado) return;
+    if (_encerrado) {
+      return;
+    }
 
     _encerrado = true;
 
