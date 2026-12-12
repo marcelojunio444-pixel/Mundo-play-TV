@@ -3,8 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-
-import 'analisador_playlist.dart';
+import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 /// Erros específicos do carregamento da playlist.
 class ErroCarregamentoPlaylist implements Exception {
@@ -17,9 +16,6 @@ class ErroCarregamentoPlaylist implements Exception {
 }
 
 /// Carrega e processa playlists M3U progressivamente.
-///
-/// Não mantém a playlist inteira na memória.
-/// Cada conteúdo é entregue individualmente ao consumidor.
 class CarregadorPlaylist {
   static const Duration tempoLimitePadrao =
       Duration(seconds: 45);
@@ -37,10 +33,7 @@ class CarregadorPlaylist {
         _clienteProprio = cliente == null,
         _analisador = analisador ?? AnalisadorPlaylist();
 
-  /// Conecta ao servidor e entrega os conteúdos conforme são recebidos.
-  ///
-  /// O consumidor deve armazenar cada ItemPlaylist recebido,
-  /// preferencialmente em um banco de dados local.
+  /// Conecta ao servidor e entrega os conteúdos progressivamente.
   Stream<ItemPlaylist> carregar(String endereco) async* {
     final url = endereco.trim();
 
@@ -70,7 +63,6 @@ class CarregadorPlaylist {
           'audio/mpegurl, text/plain, */*';
 
       requisicao.headers['User-Agent'] = 'MundoPlayTV/1.0';
-
       requisicao.followRedirects = true;
 
       final resposta = await _cliente
@@ -84,11 +76,13 @@ class CarregadorPlaylist {
         );
       }
 
-      final charset = resposta.headers['content-type'] ?? '';
+      final charset =
+          resposta.headers['content-type'] ?? '';
 
-      final decoder = charset.toLowerCase().contains('charset=iso-8859-1')
-          ? latin1.decoder
-          : utf8.decoder;
+      final decoder =
+          charset.toLowerCase().contains('charset=iso-8859-1')
+              ? latin1.decoder
+              : utf8.decoder;
 
       final linhas = resposta.stream
           .transform(decoder)
@@ -108,14 +102,10 @@ class CarregadorPlaylist {
 
         if (linha.startsWith('#EXTINF:')) {
           encontrouExtinf = true;
-
-          // Uma nova entrada chegou antes da URL anterior.
-          // A entrada incompleta anterior é descartada.
           linhaExtinf = linha;
           continue;
         }
 
-        // Ignora comentários e metadados M3U.
         if (linha.startsWith('#')) {
           continue;
         }
@@ -124,8 +114,6 @@ class CarregadorPlaylist {
           continue;
         }
 
-        // Reaproveita o analisador já existente.
-        // Apenas uma entrada é analisada por vez.
         final resultado = _analisador.analisar(
           '$linhaExtinf\n$linha',
         );
