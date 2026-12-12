@@ -1,5 +1,5 @@
 
-name: Testes do Mundo Play TV
+name: Testes e APK do Mundo Play TV
 
 on:
   push:
@@ -8,21 +8,31 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
-  testes:
-    name: Verificar projeto Flutter
+  construir:
+    name: Verificar e compilar Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Baixar código do repositório
         uses: actions/checkout@v4
 
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Preparar Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
+      - name: Gerar estrutura Android
+        run: flutter create . --platforms=android --org com.mundoplaytv
 
       - name: Instalar dependências
         run: flutter pub get
@@ -35,3 +45,13 @@ jobs:
 
       - name: Executar testes
         run: flutter test
+
+      - name: Gerar APK Android
+        run: flutter build apk --release
+
+      - name: Disponibilizar APK para teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: mundo-play-tv-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
