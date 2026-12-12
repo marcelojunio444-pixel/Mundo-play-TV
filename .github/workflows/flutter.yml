@@ -31,8 +31,22 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Preservar código Android personalizado
+        run: |
+          if [ -f android/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt ]; then
+            mkdir -p /tmp/mundo-play-tv
+            cp android/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt /tmp/mundo-play-tv/MainActivity.kt
+          fi
+
       - name: Gerar estrutura Android
         run: flutter create . --platforms=android --org com.mundoplaytv
+
+      - name: Restaurar código Android personalizado
+        run: |
+          if [ -f /tmp/mundo-play-tv/MainActivity.kt ]; then
+            mkdir -p android/app/src/main/kotlin/com/mundoplaytv
+            cp /tmp/mundo-play-tv/MainActivity.kt android/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt
+          fi
 
       - name: Remover teste padrão incompatível
         run: rm -f test/widget_test.dart
