@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../banco_dados.dart';
+import 'player_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -115,7 +116,8 @@ class _HomePageState extends State<HomePage> {
     if (nome == 'TV ao vivo' ||
         nome == 'Filmes' ||
         nome == 'Séries') {
-      final telaPequena = MediaQuery.of(context).size.width < 900;
+      final telaPequena =
+          MediaQuery.of(context).size.width < 900;
 
       if (telaPequena) {
         Navigator.pop(context);
@@ -157,7 +159,11 @@ class _HomePageState extends State<HomePage> {
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  Icon(Icons.play_circle_fill, color: verde, size: 34),
+                  Icon(
+                    Icons.play_circle_fill,
+                    color: verde,
+                    size: 34,
+                  ),
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -195,13 +201,16 @@ class _HomePageState extends State<HomePage> {
                     message: nome,
                     child: ListTile(
                       selected: selecionado,
-                      selectedTileColor: roxo.withValues(alpha: 0.22),
+                      selectedTileColor:
+                          roxo.withValues(alpha: 0.22),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                       leading: Icon(
                         icone,
-                        color: selecionado ? verde : Colors.white70,
+                        color: selecionado
+                            ? verde
+                            : Colors.white70,
                       ),
                       title: compacto
                           ? null
@@ -539,7 +548,9 @@ class _HomePageState extends State<HomePage> {
             leading: telaGrande
                 ? IconButton(
                     icon: Icon(
-                      menuExpandido ? Icons.menu_open : Icons.menu,
+                      menuExpandido
+                          ? Icons.menu_open
+                          : Icons.menu,
                     ),
                     onPressed: () {
                       setState(() {
@@ -575,7 +586,6 @@ class _HomePageState extends State<HomePage> {
 
 // ======================================================
 // TELA DE CATÁLOGO
-// Mantida no mesmo arquivo para evitar dependência externa.
 // ======================================================
 
 class CatalogoPage extends StatefulWidget {
@@ -728,10 +738,25 @@ class _CatalogoPageState extends State<CatalogoPage> {
           color: Colors.white54,
         ),
         onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'A reprodução será conectada na próxima etapa.',
+          final url = item['url']?.toString().trim() ?? '';
+
+          if (url.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Endereço de reprodução não encontrado.',
+                ),
+              ),
+            );
+            return;
+          }
+
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PlayerPage(
+                titulo: nome,
+                url: url,
               ),
             ),
           );
@@ -766,14 +791,19 @@ class _CatalogoPageState extends State<CatalogoPage> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => pesquisar(),
               decoration: InputDecoration(
-                hintText: 'Buscar ${widget.titulo.toLowerCase()}...',
-                hintStyle: const TextStyle(color: Colors.white38),
+                hintText:
+                    'Buscar ${widget.titulo.toLowerCase()}...',
+                hintStyle:
+                    const TextStyle(color: Colors.white38),
                 prefixIcon: const Icon(
                   Icons.search,
                   color: verde,
                 ),
                 suffixIcon: IconButton(
-                  icon: const Icon(Icons.arrow_forward, color: verde),
+                  icon: const Icon(
+                    Icons.arrow_forward,
+                    color: verde,
+                  ),
                   onPressed: pesquisar,
                 ),
                 filled: true,
@@ -796,7 +826,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
                           Text(
                             erro!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white70),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           ElevatedButton(
@@ -809,25 +841,31 @@ class _CatalogoPageState extends State<CatalogoPage> {
                   )
                 : itens.isEmpty && carregando
                     ? const Center(
-                        child: CircularProgressIndicator(color: verde),
+                        child: CircularProgressIndicator(
+                          color: verde,
+                        ),
                       )
                     : itens.isEmpty
                         ? const Center(
                             child: Text(
                               'Nenhum conteúdo encontrado.',
-                              style: TextStyle(color: Colors.white54),
+                              style: TextStyle(
+                                color: Colors.white54,
+                              ),
                             ),
                           )
                         : ListView.builder(
                             padding: const EdgeInsets.all(16),
-                            itemCount: itens.length + (temMais ? 1 : 0),
+                            itemCount:
+                                itens.length + (temMais ? 1 : 0),
                             itemBuilder: (context, index) {
                               if (index < itens.length) {
                                 return construirItem(itens[index]);
                               }
 
                               return Padding(
-                                padding: const EdgeInsets.symmetric(
+                                padding:
+                                    const EdgeInsets.symmetric(
                                   vertical: 16,
                                 ),
                                 child: Center(
@@ -837,7 +875,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
                                         )
                                       : ElevatedButton(
                                           onPressed: carregarItens,
-                                          child: const Text('Carregar mais'),
+                                          child: const Text(
+                                            'Carregar mais',
+                                          ),
                                         ),
                                 ),
                               );
