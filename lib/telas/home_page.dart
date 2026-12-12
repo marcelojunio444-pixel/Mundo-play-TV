@@ -4,10 +4,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../banco_dados.dart';
+import '../playlist/sincronizador_playlist.dart';
 import 'player_page.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  final int catalogoId;
+  final ImportacaoPlaylist importacao;
+
+  const HomePage({
+    super.key,
+    required this.catalogoId,
+    required this.importacao,
+  });
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -22,9 +30,13 @@ class _HomePageState extends State<HomePage> {
   final BancoDados banco = BancoDados();
 
   bool menuExpandido = true;
+  bool importacaoConcluida = false;
   int paginaDestaque = 0;
 
+  String? erroImportacao;
+
   late Future<Map<String, int>> contagens;
+  Timer? _timerAtualizacao;
 
   final List<Map<String, dynamic>> destaques = [
     {
@@ -71,14 +83,38 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+
     contagens = carregarContagens();
+
+    _acompanharImportacao();
+
+    _timerAtualizacao = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) {
+        if (!importacaoConcluida && mounted) {
+          atualizarContagens();
+        }
+      },
+    );
   }
 
   Future<Map<String, int>> carregarContagens() async {
     final resultados = await Future.wait([
-      banco.contarItens(provedorId: 'padrao', tipo: 'canal'),
-      banco.contarItens(provedorId: 'padrao', tipo: 'filme'),
-      banco.contarItens(provedorId: 'padrao', tipo: 'serie'),
+      banco.contarItensCatalogo(
+        catalogoId: widget.catalogoId,
+        provedorId: 'padrao',
+        tipo: 'canal',
+      ),
+      banco.contarItensCatalogo(
+        catalogoId: widget.catalogoId,
+        provedorId: 'padrao',
+        tipo: 'filme',
+      ),
+      banco.contarItensCatalogo(
+        catalogoId: widget.catalogoId,
+        provedorId: 'padrao',
+        tipo: 'serie',
+      ),
     ]);
 
     return {
@@ -89,9 +125,55 @@ class _HomePageState extends State<HomePage> {
   }
 
   void atualizarContagens() {
+    if (!mounted) return;
+
     setState(() {
       contagens = carregarContagens();
     });
+  }
+
+  Future<void> _acompanharImportacao() async {
+    try {
+      final total = await widget.importacao.conclusao;
+
+      if (!mounted) return;
+
+      setState(() {
+        importacaoConcluida = true;
+        erroImportacao = null;
+        contagens = carregarContagens();
+      });
+
+      mostrarMensagem(
+        'Importação concluída: $total conteúdos.',
+      );
+    } catch (erro) {
+      if (!mounted) return;
+
+      setState(() {
+        importacaoConcluida = true;
+        erroImportacao = erro.toString();
+        contagens = carregarContagens();
+      });
+
+      mostrarMensagem(
+        'A importação não foi concluída. '
+        'O catálogo anterior foi preservado. '
+        'Verifique a conexão e tente novamente.',
+      );
+    } finally {
+      // Libera o carregador e o banco do sincronizador
+      // somente depois que a importação terminar.
+      await widget.importacao.dispose();
+    }
+  }
+
+  void mostrarMensagem(String mensagem) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensagem)),
+    );
   }
 
   void abrirCatalogo(String nome) {
@@ -102,9 +184,10 @@ class _HomePageState extends State<HomePage> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => CatalogoPage(
+        builder: (context) => CatalogoPage(
           titulo: categoria['nome'] as String,
           tipo: categoria['tipo'] as String,
+          catalogoId: widget.catalogoId,
         ),
       ),
     );
@@ -127,10 +210,8 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Esta opção ainda será implementada.'),
-      ),
+    mostrarMensagem(
+      'Esta opção ainda será implementada.',
     );
 
     if (MediaQuery.of(context).size.width < 900) {
@@ -366,6 +447,21 @@ class _HomePageState extends State<HomePage> {
       (soma, valor) => soma + valor,
     );
 
+    String mensagem;
+
+    if (erroImportacao != null) {
+      mensagem =
+          'A importação falhou. O catálogo anterior foi preservado.';
+    } else if (!importacaoConcluida) {
+      mensagem =
+          'Importação em andamento: $totalGeral conteúdos já disponíveis.';
+    } else if (totalGeral == 0) {
+      mensagem = 'Nenhum conteúdo encontrado no catálogo.';
+    } else {
+      mensagem =
+          'Seu catálogo possui $totalGeral conteúdos importados.';
+    }
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -374,17 +470,19 @@ class _HomePageState extends State<HomePage> {
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.video_library_outlined,
-            color: verde,
+          Icon(
+            erroImportacao != null
+                ? Icons.warning_amber_rounded
+                : !importacaoConcluida
+                    ? Icons.sync
+                    : Icons.video_library_outlined,
+            color: erroImportacao != null ? Colors.orange : verde,
             size: 32,
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Text(
-              totalGeral == 0
-                  ? 'Nenhum conteúdo importado. Adicione sua lista M3U para preencher o catálogo.'
-                  : 'Seu catálogo possui $totalGeral conteúdos importados.',
+              mensagem,
               style: const TextStyle(
                 color: Colors.white70,
                 fontSize: 13,
@@ -523,7 +621,14 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _timerAtualizacao?.cancel();
+
+    // Se a Home for fechada antes do fim, a importação
+    // continua e libera os recursos quando terminar.
+    unawaited(widget.importacao.dispose());
+
     unawaited(banco.fechar());
+
     super.dispose();
   }
 
@@ -564,6 +669,20 @@ class _HomePageState extends State<HomePage> {
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
             actions: [
+              if (!importacaoConcluida)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        color: verde,
+                        strokeWidth: 2,
+                      ),
+                    ),
+                  ),
+                ),
               IconButton(
                 tooltip: 'Atualizar catálogo',
                 icon: const Icon(Icons.refresh),
@@ -591,11 +710,13 @@ class _HomePageState extends State<HomePage> {
 class CatalogoPage extends StatefulWidget {
   final String titulo;
   final String tipo;
+  final int catalogoId;
 
   const CatalogoPage({
     super.key,
     required this.titulo,
     required this.tipo,
+    required this.catalogoId,
   });
 
   @override
@@ -610,6 +731,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
   static const int tamanhoPagina = 50;
 
   final BancoDados banco = BancoDados();
+
   final TextEditingController pesquisaController =
       TextEditingController();
 
@@ -618,6 +740,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
   int pagina = 0;
   bool carregando = false;
   bool temMais = true;
+
   String pesquisa = '';
   String? erro;
 
@@ -644,7 +767,8 @@ class _CatalogoPageState extends State<CatalogoPage> {
     });
 
     try {
-      final novosItens = await banco.buscarPagina(
+      final novosItens = await banco.buscarPaginaCatalogo(
+        catalogoId: widget.catalogoId,
         provedorId: 'padrao',
         tipo: widget.tipo,
         pesquisa: pesquisa.isEmpty ? null : pesquisa,
@@ -780,6 +904,15 @@ class _CatalogoPageState extends State<CatalogoPage> {
         backgroundColor: fundo,
         foregroundColor: Colors.white,
         title: Text(widget.titulo),
+        actions: [
+          IconButton(
+            tooltip: 'Atualizar lista',
+            onPressed: () {
+              carregarItens(reiniciar: true);
+            },
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -832,7 +965,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
                           ),
                           const SizedBox(height: 12),
                           ElevatedButton(
-                            onPressed: () => carregarItens(),
+                            onPressed: () {
+                              carregarItens(reiniciar: true);
+                            },
                             child: const Text('Tentar novamente'),
                           ),
                         ],
@@ -848,7 +983,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
                     : itens.isEmpty
                         ? const Center(
                             child: Text(
-                              'Nenhum conteúdo encontrado.',
+                              'Nenhum conteúdo encontrado. '
+                              'Atualize a lista para verificar novos itens.',
+                              textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white54,
                               ),
