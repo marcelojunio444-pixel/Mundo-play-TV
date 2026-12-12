@@ -4,8 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:mundo_play_tv/playlist/carregador_playlist.dart';
 import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
+import 'package:mundo_play_tv/playlist/carregador_playlist.dart';
 
 class ClienteHttpFalso extends http.BaseClient {
   final Future<http.StreamedResponse> Function(
@@ -51,7 +51,6 @@ void main() {
       final cliente = ClienteHttpFalso(
         (_) async => criarResposta(''),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await expectLater(
@@ -66,7 +65,6 @@ void main() {
       final cliente = ClienteHttpFalso(
         (_) async => criarResposta(''),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await expectLater(
@@ -87,7 +85,6 @@ https://exemplo.com/live/canal.m3u8
 https://exemplo.com/movie/filme.mp4
 '''),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       final itens = await carregador
@@ -114,7 +111,6 @@ https://exemplo.com/movie/filme.mp4
 https://exemplo.com/conteudo/arquivo
 ''');
       });
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await carregador
@@ -138,7 +134,6 @@ https://exemplo.com/conteudo/arquivo
       final cliente = ClienteHttpFalso(
         (_) async => criarResposta('', status: 500),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await expectLater(
@@ -161,7 +156,6 @@ https://exemplo.com/conteudo/arquivo
       final cliente = ClienteHttpFalso(
         (_) async => criarResposta('#EXTM3U\n# comentário'),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await expectLater(
@@ -190,7 +184,6 @@ https://exemplo.com/conteudo/arquivo
           },
         ),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       final itens = await carregador
@@ -215,12 +208,11 @@ https://exemplo.com/conteudo/arquivo
           },
         ),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
-      final iterador = carregador
-          .carregar('https://exemplo.com/lista.m3u')
-          .iterator;
+      final iterador = StreamIterator<ItemPlaylist>(
+        carregador.carregar('https://exemplo.com/lista.m3u'),
+      );
 
       final primeiroMovimento = iterador.moveNext();
 
@@ -236,7 +228,6 @@ https://exemplo.com/live/primeiro.m3u8
         ),
         isTrue,
       );
-
       expect(iterador.current.nome, 'Primeiro Canal');
 
       final segundoMovimento = iterador.moveNext();
@@ -252,7 +243,6 @@ https://exemplo.com/movie/segundo.mp4
         ),
         isTrue,
       );
-
       expect(iterador.current.nome, 'Segundo Conteúdo');
 
       final finalizacao = iterador.moveNext();
@@ -270,7 +260,6 @@ https://exemplo.com/movie/segundo.mp4
           throw http.ClientException('Falha simulada');
         },
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       await expectLater(
@@ -287,7 +276,6 @@ https://exemplo.com/movie/segundo.mp4
       final cliente = ClienteHttpFalso(
         (_) async => criarResposta(''),
       );
-
       final carregador = CarregadorPlaylist(cliente: cliente);
 
       carregador.dispose();
