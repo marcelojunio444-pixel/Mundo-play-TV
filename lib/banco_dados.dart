@@ -114,8 +114,10 @@ class BancoDados {
     ''');
 
     await _criarIndices(db);
+    await _criarIndiceStatus(db);
   }
 
+  /// Cria os índices que não dependem da coluna status.
   Future<void> _criarIndices(DatabaseExecutor db) async {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS indice_playlist_tipo
@@ -136,7 +138,10 @@ class BancoDados {
       CREATE INDEX IF NOT EXISTS indice_catalogos_provedor
       ON $_tabelaCatalogos (provedor_id, ativo)
     ''');
+  }
 
+  /// Cria o índice somente depois que a coluna status existe.
+  Future<void> _criarIndiceStatus(DatabaseExecutor db) async {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS indice_catalogos_status
       ON $_tabelaCatalogos (provedor_id, status)
@@ -258,6 +263,8 @@ class BancoDados {
 
       await txn.execute('DROP TABLE itens_playlist_antiga');
 
+      // A tabela ainda não possui a coluna status.
+      // Portanto, aqui criamos somente os índices compatíveis.
       await _criarIndices(txn);
     });
   }
@@ -278,10 +285,8 @@ class BancoDados {
       END
     ''');
 
-    await db.execute('''
-      CREATE INDEX IF NOT EXISTS indice_catalogos_status
-      ON $_tabelaCatalogos (provedor_id, status)
-    ''');
+    // A coluna já existe. Agora é seguro criar o índice.
+    await _criarIndiceStatus(db);
   }
 
   /// Preserva metadados alternativos sem duplicar a URL.
