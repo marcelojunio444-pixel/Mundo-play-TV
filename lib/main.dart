@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+
+import 'lib/responsivo/ambiente_aplicativo.dart';
 import 'telas/login_page.dart';
 
 void main() {
@@ -24,6 +26,11 @@ class MundoPlayTV extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
+      builder: (context, child) {
+        return NucleoResponsivo(
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const LoginPage(),
     );
   }
