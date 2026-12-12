@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,6 +22,8 @@ class CarregadorPlaylist {
   final AnalisadorPlaylist _analisador;
   final Duration tempoLimite;
 
+  bool _encerrado = false;
+
   CarregadorPlaylist({
     http.Client? cliente,
     AnalisadorPlaylist? analisador,
@@ -30,11 +33,23 @@ class CarregadorPlaylist {
         _analisador = analisador ?? AnalisadorPlaylist();
 
   Stream<ItemPlaylist> carregar(String endereco) async* {
+    if (_encerrado) {
+      throw StateError(
+        'O carregador já foi encerrado.',
+      );
+    }
+
     final url = endereco.trim();
 
     if (url.isEmpty) {
       throw const ErroCarregamentoPlaylist(
         'Informe o endereço da playlist.',
+      );
+    }
+
+    if (tempoLimite <= Duration.zero) {
+      throw ArgumentError(
+        'O tempo limite deve ser maior que zero.',
       );
     }
 
@@ -53,16 +68,19 @@ class CarregadorPlaylist {
       final requisicao = http.Request('GET', uri);
 
       requisicao.headers['Accept'] =
-          'application/x-mpegURL, application/vnd.apple.mpegurl, '
+          'application/x-mpegURL, '
+          'application/vnd.apple.mpegurl, '
           'audio/mpegurl, text/plain, */*';
 
       requisicao.headers['User-Agent'] = 'MundoPlayTV/1.0';
       requisicao.followRedirects = true;
 
-      final resposta =
-          await _cliente.send(requisicao).timeout(tempoLimite);
+      final resposta = await _cliente
+          .send(requisicao)
+          .timeout(tempoLimite);
 
-      if (resposta.statusCode < 200 || resposta.statusCode >= 300) {
+      if (resposta.statusCode < 200 ||
+          resposta.statusCode >= 300) {
         throw ErroCarregamentoPlaylist(
           'Erro HTTP ${resposta.statusCode} ao acessar a playlist.',
         );
@@ -71,8 +89,14 @@ class CarregadorPlaylist {
       final contentType =
           resposta.headers['content-type']?.toLowerCase() ?? '';
 
-      final decoder = contentType.contains('charset=iso-8859-1') ||
-              contentType.contains('charset=latin1')
+      final charset = RegExp(
+        r'charset\s*=\s*["\x27]?([^;"\s]+)',
+        caseSensitive: false,
+      ).firstMatch(contentType)?.group(1)?.toLowerCase();
+
+      final decoder = charset == 'iso-8859-1' ||
+              charset == 'latin1' ||
+              charset == 'latin-1'
           ? latin1.decoder
           : utf8.decoder;
 
@@ -82,22 +106,34 @@ class CarregadorPlaylist {
           .timeout(tempoLimite);
 
       String? linhaExtinf;
-      bool encontrouExtinf = false;
       int totalProcessado = 0;
 
       await for (final linhaOriginal in linhas) {
         final linha = linhaOriginal.trim();
 
-        if (linha.isEmpty) continue;
+        if (linha.isEmpty) {
+          continue;
+        }
 
         if (linha.startsWith('#EXTINF:')) {
-          encontrouExtinf = true;
+          if (linhaExtinf != null) {
+            throw const ErroCarregamentoPlaylist(
+              'Registro incompleto: um EXTINF não possui URL.',
+            );
+          }
+
           linhaExtinf = linha;
           continue;
         }
 
-        if (linha.startsWith('#')) continue;
-        if (linhaExtinf == null) continue;
+        // Ignora comentários e diretivas entre EXTINF e URL.
+        if (linha.startsWith('#')) {
+          continue;
+        }
+
+        if (linhaExtinf == null) {
+          continue;
+        }
 
         final resultado = _analisador.analisar(
           '$linhaExtinf\n$linha',
@@ -112,13 +148,25 @@ class CarregadorPlaylist {
           ...resultado.naoClassificados,
         ];
 
+        if (itens.isEmpty) {
+          throw const ErroCarregamentoPlaylist(
+            'Não foi possível interpretar um conteúdo da playlist.',
+          );
+        }
+
         for (final item in itens) {
           totalProcessado++;
           yield item;
         }
       }
 
-      if (!encontrouExtinf || totalProcessado == 0) {
+      if (linhaExtinf != null) {
+        throw const ErroCarregamentoPlaylist(
+          'A playlist terminou com um registro sem URL.',
+        );
+      }
+
+      if (totalProcessado == 0) {
         throw const ErroCarregamentoPlaylist(
           'Nenhum conteúdo válido foi encontrado na playlist.',
         );
@@ -145,6 +193,10 @@ class CarregadorPlaylist {
   }
 
   void dispose() {
+    if (_encerrado) return;
+
+    _encerrado = true;
+
     if (_clienteProprio) {
       _cliente.close();
     }
