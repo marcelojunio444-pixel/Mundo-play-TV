@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../banco_dados.dart';
-import 'catalogo_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -31,19 +30,19 @@ class _HomePageState extends State<HomePage> {
       'titulo': 'SEU ENTRETENIMENTO',
       'subtitulo': 'Tudo em um só lugar.',
       'icone': Icons.live_tv,
-      'cor': Color(0xFF5625A8),
+      'cor': const Color(0xFF5625A8),
     },
     {
       'titulo': 'FILMES E SÉRIES',
       'subtitulo': 'Explore seu catálogo.',
       'icone': Icons.movie,
-      'cor': Color(0xFF174A78),
+      'cor': const Color(0xFF174A78),
     },
     {
       'titulo': 'TV AO VIVO',
       'subtitulo': 'Seus canais favoritos.',
       'icone': Icons.connected_tv,
-      'cor': Color(0xFF12664F),
+      'cor': const Color(0xFF12664F),
     },
   ];
 
@@ -95,27 +94,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   void abrirCatalogo(String nome) {
-    final categoria = categorias.where(
+    final categoria = categorias.firstWhere(
       (item) => item['nome'] == nome,
     );
-
-    if (categoria.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Esta opção ainda será implementada.'),
-        ),
-      );
-      return;
-    }
-
-    final item = categoria.first;
 
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => CatalogoPage(
-          titulo: item['nome'] as String,
-          tipo: item['tipo'] as String,
+          titulo: categoria['nome'] as String,
+          tipo: categoria['tipo'] as String,
         ),
       ),
     );
@@ -124,10 +112,15 @@ class _HomePageState extends State<HomePage> {
   void selecionarCategoria(String nome) {
     if (nome == 'Início') return;
 
-    if (nome == 'TV ao vivo' || nome == 'Filmes' || nome == 'Séries') {
-      if (MediaQuery.of(context).size.width < 900) {
+    if (nome == 'TV ao vivo' ||
+        nome == 'Filmes' ||
+        nome == 'Séries') {
+      final telaPequena = MediaQuery.of(context).size.width < 900;
+
+      if (telaPequena) {
         Navigator.pop(context);
       }
+
       abrirCatalogo(nome);
       return;
     }
@@ -576,6 +569,283 @@ class _HomePageState extends State<HomePage> {
           ),
         );
       },
+    );
+  }
+}
+
+// ======================================================
+// TELA DE CATÁLOGO
+// Mantida no mesmo arquivo para evitar dependência externa.
+// ======================================================
+
+class CatalogoPage extends StatefulWidget {
+  final String titulo;
+  final String tipo;
+
+  const CatalogoPage({
+    super.key,
+    required this.titulo,
+    required this.tipo,
+  });
+
+  @override
+  State<CatalogoPage> createState() => _CatalogoPageState();
+}
+
+class _CatalogoPageState extends State<CatalogoPage> {
+  static const Color fundo = Color(0xFF090914);
+  static const Color painel = Color(0xFF151529);
+  static const Color verde = Color(0xFF00E5A0);
+
+  static const int tamanhoPagina = 50;
+
+  final BancoDados banco = BancoDados();
+  final TextEditingController pesquisaController =
+      TextEditingController();
+
+  final List<Map<String, Object?>> itens = [];
+
+  int pagina = 0;
+  bool carregando = false;
+  bool temMais = true;
+  String pesquisa = '';
+  String? erro;
+
+  @override
+  void initState() {
+    super.initState();
+    carregarItens();
+  }
+
+  Future<void> carregarItens({bool reiniciar = false}) async {
+    if (carregando) return;
+
+    if (reiniciar) {
+      itens.clear();
+      pagina = 0;
+      temMais = true;
+    }
+
+    if (!temMais) return;
+
+    setState(() {
+      carregando = true;
+      erro = null;
+    });
+
+    try {
+      final novosItens = await banco.buscarPagina(
+        provedorId: 'padrao',
+        tipo: widget.tipo,
+        pesquisa: pesquisa.isEmpty ? null : pesquisa,
+        limite: tamanhoPagina,
+        pagina: pagina,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        itens.addAll(novosItens);
+        pagina++;
+        temMais = novosItens.length == tamanhoPagina;
+        carregando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        erro = 'Não foi possível carregar o catálogo: $e';
+        carregando = false;
+      });
+    }
+  }
+
+  void pesquisar() {
+    pesquisa = pesquisaController.text.trim();
+    carregarItens(reiniciar: true);
+  }
+
+  Widget construirItem(Map<String, Object?> item) {
+    final nome = item['nome']?.toString() ?? 'Sem nome';
+    final grupo = item['grupo']?.toString() ?? '';
+    final temporada = item['temporada']?.toString() ?? '';
+    final episodio = item['episodio']?.toString() ?? '';
+
+    String detalhe = grupo;
+
+    if (widget.tipo == 'serie') {
+      final partes = <String>[];
+
+      if (temporada.isNotEmpty) {
+        partes.add('Temporada $temporada');
+      }
+
+      if (episodio.isNotEmpty) {
+        partes.add('Episódio $episodio');
+      }
+
+      if (partes.isNotEmpty) {
+        detalhe = partes.join(' • ');
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: painel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: ListTile(
+        leading: Icon(
+          widget.tipo == 'canal'
+              ? Icons.live_tv
+              : widget.tipo == 'filme'
+                  ? Icons.movie
+                  : Icons.video_library,
+          color: verde,
+          size: 30,
+        ),
+        title: Text(
+          nome,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: detalhe.isEmpty
+            ? null
+            : Text(
+                detalhe,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54),
+              ),
+        trailing: const Icon(
+          Icons.play_circle_outline,
+          color: Colors.white54,
+        ),
+        onTap: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'A reprodução será conectada na próxima etapa.',
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    pesquisaController.dispose();
+    unawaited(banco.fechar());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: fundo,
+      appBar: AppBar(
+        backgroundColor: fundo,
+        foregroundColor: Colors.white,
+        title: Text(widget.titulo),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: pesquisaController,
+              style: const TextStyle(color: Colors.white),
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => pesquisar(),
+              decoration: InputDecoration(
+                hintText: 'Buscar ${widget.titulo.toLowerCase()}...',
+                hintStyle: const TextStyle(color: Colors.white38),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: verde,
+                ),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.arrow_forward, color: verde),
+                  onPressed: pesquisar,
+                ),
+                filled: true,
+                fillColor: painel,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: erro != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            erro!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: () => carregarItens(),
+                            child: const Text('Tentar novamente'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : itens.isEmpty && carregando
+                    ? const Center(
+                        child: CircularProgressIndicator(color: verde),
+                      )
+                    : itens.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Nenhum conteúdo encontrado.',
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: itens.length + (temMais ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index < itens.length) {
+                                return construirItem(itens[index]);
+                              }
+
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                child: Center(
+                                  child: carregando
+                                      ? const CircularProgressIndicator(
+                                          color: verde,
+                                        )
+                                      : ElevatedButton(
+                                          onPressed: carregarItens,
+                                          child: const Text('Carregar mais'),
+                                        ),
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ],
+      ),
     );
   }
 }
