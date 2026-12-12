@@ -54,7 +54,7 @@ class BancoDados {
 
   Future<void> _criarEstrutura(DatabaseExecutor db) async {
     await db.execute('''
-      CREATE TABLE $ _tabelaCatalogos (
+      CREATE TABLE $_tabelaCatalogos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         provedor_id TEXT NOT NULL,
         versao INTEGER NOT NULL,
@@ -62,7 +62,7 @@ class BancoDados {
         criado_em INTEGER NOT NULL,
         UNIQUE (provedor_id, versao)
       )
-    '''.replaceFirst(r'$ ', r'$'));
+    ''');
 
     await db.execute('''
       CREATE TABLE $_tabela (
@@ -130,7 +130,7 @@ class BancoDados {
       );
 
       await txn.execute('''
-        CREATE TABLE $ _tabelaCatalogos (
+        CREATE TABLE $_tabelaCatalogos (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           provedor_id TEXT NOT NULL,
           versao INTEGER NOT NULL,
@@ -138,7 +138,7 @@ class BancoDados {
           criado_em INTEGER NOT NULL,
           UNIQUE (provedor_id, versao)
         )
-      '''.replaceFirst(r'$ ', r'$'));
+      ''');
 
       await txn.execute('''
         INSERT INTO $_tabelaCatalogos (
@@ -254,7 +254,7 @@ class BancoDados {
       );
 
       final proximaVersao =
-          resultado.first['proxima'] as int;
+          (resultado.first['proxima'] as num).toInt();
 
       return txn.insert(
         _tabelaCatalogos,
@@ -309,13 +309,25 @@ class BancoDados {
       return existentes.first['id'] as int;
     }
 
+    final resultado = await db.rawQuery(
+      '''
+      SELECT COALESCE(MAX(versao), 0) + 1 AS proxima
+      FROM $_tabelaCatalogos
+      WHERE provedor_id = ?
+      ''',
+      [provedorId],
+    );
+
+    final proximaVersao =
+        (resultado.first['proxima'] as num).toInt();
+
     final agora = DateTime.now().millisecondsSinceEpoch;
 
     return db.insert(
       _tabelaCatalogos,
       {
         'provedor_id': provedorId,
-        'versao': 1,
+        'versao': proximaVersao,
         'ativo': 1,
         'criado_em': agora,
       },
