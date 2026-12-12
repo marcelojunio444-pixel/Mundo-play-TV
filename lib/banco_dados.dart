@@ -8,10 +8,13 @@ import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 2;
+  static const int _versaoBanco = 3;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
+
+  static const String statusImportando = 'importando';
+  static const String statusAtivo = 'ativo';
 
   static const int tamanhoLotePadrao = 500;
 
@@ -48,6 +51,10 @@ class BancoDados {
         if (versaoAntiga < 2) {
           await _migrarParaVersao2(db);
         }
+
+        if (versaoAntiga < 3) {
+          await _migrarParaVersao3(db);
+        }
       },
     );
   }
@@ -59,6 +66,7 @@ class BancoDados {
         provedor_id TEXT NOT NULL,
         versao INTEGER NOT NULL,
         ativo INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT '$statusImportando',
         criado_em INTEGER NOT NULL,
         UNIQUE (provedor_id, versao)
       )
@@ -109,9 +117,14 @@ class BancoDados {
       CREATE INDEX IF NOT EXISTS indice_catalogos_provedor
       ON $_tabelaCatalogos (provedor_id, ativo)
     ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_catalogos_status
+      ON $_tabelaCatalogos (provedor_id, status)
+    ''');
   }
 
-  /// Migra o catálogo antigo sem descartar os conteúdos existentes.
+  /// Migra a estrutura antiga sem descartar os conteúdos existentes.
   Future<void> _migrarParaVersao2(Database db) async {
     await db.transaction((txn) async {
       await txn.execute('''
@@ -230,8 +243,30 @@ class BancoDados {
     });
   }
 
+  /// Adiciona o estado do catálogo sem apagar registros.
+  Future<void> _migrarParaVersao3(Database db) async {
+    await db.execute('''
+      ALTER TABLE $_tabelaCatalogos
+      ADD COLUMN status TEXT NOT NULL
+      DEFAULT '$statusImportando'
+    ''');
+
+    await db.execute('''
+      UPDATE $_tabelaCatalogos
+      SET status = CASE
+        WHEN ativo = 1 THEN '$statusAtivo'
+        ELSE '$statusImportando'
+      END
+    ''');
+
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_catalogos_status
+      ON $_tabelaCatalogos (provedor_id, status)
+    ''');
+  }
+
   /// Inicia uma nova versão temporária do catálogo.
-  /// O catálogo ativo não é alterado.
+  /// O catálogo ativo anterior permanece intacto.
   Future<int> iniciarCatalogo({
     String provedorId = 'padrao',
   }) async {
@@ -262,6 +297,7 @@ class BancoDados {
           'provedor_id': provedorId,
           'versao': proximaVersao,
           'ativo': 0,
+          'status': statusImportando,
           'criado_em': DateTime.now().millisecondsSinceEpoch,
         },
       );
@@ -329,6 +365,7 @@ class BancoDados {
         'provedor_id': provedorId,
         'versao': proximaVersao,
         'ativo': 1,
+        'status': statusAtivo,
         'criado_em': agora,
       },
     );
@@ -365,7 +402,7 @@ class BancoDados {
 
     final catalogos = await db.query(
       _tabelaCatalogos,
-      columns: ['id'],
+      columns: ['id', 'status'],
       where: 'id = ? AND provedor_id = ?',
       whereArgs: [idCatalogo, provedorId],
       limit: 1,
@@ -374,6 +411,13 @@ class BancoDados {
     if (catalogos.isEmpty) {
       throw StateError(
         'Catálogo não encontrado para o provedor informado.',
+      );
+    }
+
+    if (catalogos.first['status'] != statusImportando &&
+        catalogos.first['status'] != statusAtivo) {
+      throw StateError(
+        'O catálogo não está disponível para receber conteúdos.',
       );
     }
 
@@ -414,8 +458,27 @@ class BancoDados {
     return totalSalvo;
   }
 
-  /// Ativa a nova versão e remove as versões antigas
-  /// dentro da mesma transação.
+  /// Retorna o ID do catálogo atualmente ativo.
+  Future<int?> obterCatalogoAtivoId({
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+
+    final resultado = await db.query(
+      _tabelaCatalogos,
+      columns: ['id'],
+      where: 'provedor_id = ? AND ativo = 1',
+      whereArgs: [provedorId],
+      limit: 1,
+    );
+
+    if (resultado.isEmpty) return null;
+
+    return resultado.first['id'] as int;
+  }
+
+  /// Ativa a nova versão e remove versões anteriores
+  /// somente depois que a importação termina com sucesso.
   Future<void> ativarCatalogo({
     required String provedorId,
     required int catalogoId,
@@ -425,7 +488,7 @@ class BancoDados {
     await db.transaction((txn) async {
       final catalogo = await txn.query(
         _tabelaCatalogos,
-        columns: ['id'],
+        columns: ['id', 'status'],
         where: 'id = ? AND provedor_id = ?',
         whereArgs: [catalogoId, provedorId],
         limit: 1,
@@ -457,14 +520,20 @@ class BancoDados {
 
       await txn.update(
         _tabelaCatalogos,
-        {'ativo': 0},
+        {
+          'ativo': 0,
+          'status': statusImportando,
+        },
         where: 'provedor_id = ?',
         whereArgs: [provedorId],
       );
 
       await txn.update(
         _tabelaCatalogos,
-        {'ativo': 1},
+        {
+          'ativo': 1,
+          'status': statusAtivo,
+        },
         where: 'id = ? AND provedor_id = ?',
         whereArgs: [catalogoId, provedorId],
       );
@@ -541,6 +610,36 @@ class BancoDados {
     int limite = 50,
     int pagina = 0,
   }) async {
+    final catalogoId = await obterCatalogoAtivoId(
+      provedorId: provedorId,
+    );
+
+    if (catalogoId == null) return [];
+
+    return buscarPaginaCatalogo(
+      catalogoId: catalogoId,
+      provedorId: provedorId,
+      tipo: tipo,
+      grupo: grupo,
+      pesquisa: pesquisa,
+      limite: limite,
+      pagina: pagina,
+    );
+  }
+
+  /// Consulta uma página de qualquer catálogo identificado.
+  ///
+  /// Permite à Home consultar o catálogo temporário
+  /// enquanto a importação continua.
+  Future<List<Map<String, Object?>>> buscarPaginaCatalogo({
+    required int catalogoId,
+    String provedorId = 'padrao',
+    String? tipo,
+    String? grupo,
+    String? pesquisa,
+    int limite = 50,
+    int pagina = 0,
+  }) async {
     if (limite <= 0 || pagina < 0) {
       throw ArgumentError('Limite ou página inválidos.');
     }
@@ -548,42 +647,37 @@ class BancoDados {
     final db = await database;
 
     final condicoes = <String>[
-      'c.provedor_id = ?',
-      'c.ativo = 1',
+      'catalogo_id = ?',
+      'provedor_id = ?',
     ];
 
-    final argumentos = <Object?>[provedorId];
+    final argumentos = <Object?>[
+      catalogoId,
+      provedorId,
+    ];
 
     if (tipo != null && tipo.isNotEmpty) {
-      condicoes.add('i.tipo = ?');
+      condicoes.add('tipo = ?');
       argumentos.add(tipo);
     }
 
     if (grupo != null && grupo.isNotEmpty) {
-      condicoes.add('i.grupo = ?');
+      condicoes.add('grupo = ?');
       argumentos.add(grupo);
     }
 
     if (pesquisa != null && pesquisa.trim().isNotEmpty) {
-      condicoes.add('i.nome LIKE ?');
+      condicoes.add('nome LIKE ?');
       argumentos.add('%${pesquisa.trim()}%');
     }
 
-    return db.rawQuery(
-      '''
-      SELECT i.*
-      FROM $_tabela i
-      INNER JOIN $_tabelaCatalogos c
-        ON c.id = i.catalogo_id
-      WHERE ${condicoes.join(' AND ')}
-      ORDER BY i.nome COLLATE NOCASE ASC
-      LIMIT ? OFFSET ?
-      ''',
-      [
-        ...argumentos,
-        limite,
-        pagina * limite,
-      ],
+    return db.query(
+      _tabela,
+      where: condicoes.join(' AND '),
+      whereArgs: argumentos,
+      orderBy: 'nome COLLATE NOCASE ASC',
+      limit: limite,
+      offset: pagina * limite,
     );
   }
 
@@ -592,26 +686,47 @@ class BancoDados {
     String provedorId = 'padrao',
     String? tipo,
   }) async {
+    final catalogoId = await obterCatalogoAtivoId(
+      provedorId: provedorId,
+    );
+
+    if (catalogoId == null) return 0;
+
+    return contarItensCatalogo(
+      catalogoId: catalogoId,
+      provedorId: provedorId,
+      tipo: tipo,
+    );
+  }
+
+  /// Conta conteúdos de um catálogo específico,
+  /// inclusive quando ele ainda está sendo importado.
+  Future<int> contarItensCatalogo({
+    required int catalogoId,
+    String provedorId = 'padrao',
+    String? tipo,
+  }) async {
     final db = await database;
 
     final condicoes = <String>[
-      'c.provedor_id = ?',
-      'c.ativo = 1',
+      'catalogo_id = ?',
+      'provedor_id = ?',
     ];
 
-    final argumentos = <Object?>[provedorId];
+    final argumentos = <Object?>[
+      catalogoId,
+      provedorId,
+    ];
 
     if (tipo != null && tipo.isNotEmpty) {
-      condicoes.add('i.tipo = ?');
+      condicoes.add('tipo = ?');
       argumentos.add(tipo);
     }
 
     final resultado = await db.rawQuery(
       '''
       SELECT COUNT(*) AS total
-      FROM $_tabela i
-      INNER JOIN $_tabelaCatalogos c
-        ON c.id = i.catalogo_id
+      FROM $_tabela
       WHERE ${condicoes.join(' AND ')}
       ''',
       argumentos,
