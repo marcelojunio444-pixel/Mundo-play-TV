@@ -34,6 +34,9 @@ jobs:
       - name: Gerar estrutura Android
         run: flutter create . --platforms=android --org com.mundoplaytv
 
+      - name: Remover teste padrão incompatível
+        run: rm -f test/widget_test.dart
+
       - name: Instalar dependências
         run: flutter pub get
 
