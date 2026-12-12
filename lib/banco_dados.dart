@@ -8,7 +8,7 @@ import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 3;
+  static const int _versaoBanco = 4;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -17,6 +17,20 @@ class BancoDados {
   static const String statusAtivo = 'ativo';
 
   static const int tamanhoLotePadrao = 500;
+
+  static const List<String> _camposMetadados = [
+    'nome',
+    'grupo',
+    'tvg_id',
+    'tvg_name',
+    'atributos',
+    'tipo',
+    'confianca',
+    'evidencias',
+    'alertas',
+    'temporada',
+    'episodio',
+  ];
 
   Database? _database;
   Future<Database>? _abertura;
@@ -55,6 +69,10 @@ class BancoDados {
         if (versaoAntiga < 3) {
           await _migrarParaVersao3(db);
         }
+
+        if (versaoAntiga < 4) {
+          await _migrarParaVersao4(db);
+        }
       },
     );
   }
@@ -89,6 +107,7 @@ class BancoDados {
         alertas TEXT,
         temporada TEXT,
         episodio TEXT,
+        metadados_alternativos TEXT NOT NULL DEFAULT '[]',
         atualizado_em INTEGER NOT NULL,
         UNIQUE (catalogo_id, url)
       )
@@ -265,6 +284,15 @@ class BancoDados {
     ''');
   }
 
+  /// Preserva metadados alternativos sem duplicar a URL.
+  Future<void> _migrarParaVersao4(Database db) async {
+    await db.execute('''
+      ALTER TABLE $_tabela
+      ADD COLUMN metadados_alternativos TEXT NOT NULL
+      DEFAULT '[]'
+    ''');
+  }
+
   /// Inicia uma nova versão temporária do catálogo.
   /// O catálogo ativo anterior permanece intacto.
   Future<int> iniciarCatalogo({
@@ -325,8 +353,128 @@ class BancoDados {
       'alertas': jsonEncode(item.alertas),
       'temporada': item.temporada?.toString(),
       'episodio': item.episodio?.toString(),
+      'metadados_alternativos': '[]',
       'atualizado_em': DateTime.now().millisecondsSinceEpoch,
     };
+  }
+
+  bool _estaVazio(Object? valor) {
+    if (valor == null) return true;
+    if (valor is String) return valor.trim().isEmpty;
+    return false;
+  }
+
+  Map<String, Object?> _extrairMetadados(
+    Map<String, Object?> registro,
+  ) {
+    final resultado = <String, Object?>{};
+
+    for (final campo in _camposMetadados) {
+      resultado[campo] = registro[campo];
+    }
+
+    return resultado;
+  }
+
+  List<Map<String, Object?>> _lerMetadadosAlternativos(
+    Object? valor,
+  ) {
+    if (valor == null) return [];
+
+    try {
+      final decodificado = jsonDecode(valor.toString());
+
+      if (decodificado is! List) return [];
+
+      return decodificado
+          .whereType<Map>()
+          .map(
+            (item) => Map<String, Object?>.from(item),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  String _codificarMetadados(
+    Map<String, Object?> metadados,
+  ) {
+    return jsonEncode(metadados);
+  }
+
+  /// Mescla informações novas sem substituir dados existentes.
+  ///
+  /// Campos vazios podem ser preenchidos.
+  /// Conflitos são guardados em metadados_alternativos.
+  Future<void> _mesclarRegistroExistente(
+    DatabaseExecutor txn,
+    Map<String, Object?> existente,
+    Map<String, Object?> recebido,
+  ) async {
+    final id = existente['id'] as int;
+
+    final atualizacao = <String, Object?>{};
+    final metadadosRecebidos = _extrairMetadados(recebido);
+    final metadadosAtuais = _extrairMetadados(existente);
+
+    bool encontrouConflito = false;
+
+    for (final campo in _camposMetadados) {
+      final valorAtual = existente[campo];
+      final valorRecebido = recebido[campo];
+
+      if (_estaVazio(valorAtual) && !_estaVazio(valorRecebido)) {
+        atualizacao[campo] = valorRecebido;
+        metadadosAtuais[campo] = valorRecebido;
+      } else if (!_estaVazio(valorAtual) &&
+          !_estaVazio(valorRecebido) &&
+          valorAtual.toString() != valorRecebido.toString()) {
+        encontrouConflito = true;
+      }
+    }
+
+    final alternativas = _lerMetadadosAlternativos(
+      existente['metadados_alternativos'],
+    );
+
+    if (encontrouConflito) {
+      final recebidoJson = _codificarMetadados(
+        metadadosRecebidos,
+      );
+
+      final atualJson = _codificarMetadados(
+        metadadosAtuais,
+      );
+
+      final jaExiste = alternativas.any(
+        (alternativa) =>
+            _codificarMetadados(alternativa) == recebidoJson,
+      );
+
+      if (recebidoJson != atualJson && !jaExiste) {
+        alternativas.add(metadadosRecebidos);
+      }
+    }
+
+    if (atualizacao.isEmpty && !encontrouConflito) {
+      return;
+    }
+
+    atualizacao['metadados_alternativos'] =
+        jsonEncode(alternativas);
+
+    atualizacao['atualizado_em'] =
+        DateTime.now().millisecondsSinceEpoch;
+
+    await txn.update(
+      _tabela,
+      atualizacao,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    existente.addAll(atualizacao);
   }
 
   Future<int> _obterOuCriarCatalogoAtivo(
@@ -373,8 +521,11 @@ class BancoDados {
 
   /// Salva conteúdos em lotes.
   ///
-  /// Informe catalogoId para gravar em uma versão temporária.
-  /// Sem catalogoId, grava no catálogo ativo por compatibilidade.
+  /// A URL identifica um registro dentro do catálogo.
+  /// Metadados divergentes são preservados separadamente.
+  ///
+  /// O retorno continua representando a quantidade de entradas
+  /// processadas, mantendo compatibilidade com o sincronizador.
   Future<int> salvarLote(
     List<ItemPlaylist> itens, {
     String provedorId = 'padrao',
@@ -421,8 +572,6 @@ class BancoDados {
       );
     }
 
-    int totalSalvo = 0;
-
     for (
       int inicio = 0;
       inicio < itens.length;
@@ -435,27 +584,96 @@ class BancoDados {
       final lote = itens.sublist(inicio, fim);
 
       await db.transaction((txn) async {
-        final batch = txn.batch();
+        final urls = lote
+            .map((item) => item.url)
+            .toSet()
+            .toList();
 
-        for (final item in lote) {
-          batch.insert(
-            _tabela,
-            _converterItem(
-              item,
-              provedorId,
+        final registrosPorUrl = <String, Map<String, Object?>>{};
+
+        // SQLite possui limite de parâmetros em consultas IN.
+        // O lote padrão de 500 permanece abaixo desse limite.
+        if (urls.isNotEmpty) {
+          final marcadores =
+              List.filled(urls.length, '?').join(', ');
+
+          final existentes = await txn.rawQuery(
+            '''
+            SELECT *
+            FROM $_tabela
+            WHERE catalogo_id = ?
+              AND provedor_id = ?
+              AND url IN ($marcadores)
+            ''',
+            [
               idCatalogo,
-            ),
-            conflictAlgorithm: ConflictAlgorithm.replace,
+              provedorId,
+              ...urls,
+            ],
           );
+
+          for (final registro in existentes) {
+            registrosPorUrl[registro['url'] as String] =
+                Map<String, Object?>.from(registro);
+          }
         }
 
-        await batch.commit(noResult: true);
-      });
+        for (final item in lote) {
+          final recebido = _converterItem(
+            item,
+            provedorId,
+            idCatalogo,
+          );
 
-      totalSalvo += lote.length;
+          final url = item.url;
+          final existente = registrosPorUrl[url];
+
+          if (existente == null) {
+            final id = await txn.insert(
+              _tabela,
+              recebido,
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+
+            if (id != 0) {
+              registrosPorUrl[url] = {
+                ...recebido,
+                'id': id,
+              };
+            } else {
+              // Proteção adicional para uma eventual colisão.
+              final encontrados = await txn.query(
+                _tabela,
+                where: '''
+                  catalogo_id = ?
+                  AND provedor_id = ?
+                  AND url = ?
+                ''',
+                whereArgs: [
+                  idCatalogo,
+                  provedorId,
+                  url,
+                ],
+                limit: 1,
+              );
+
+              if (encontrados.isNotEmpty) {
+                registrosPorUrl[url] =
+                    Map<String, Object?>.from(encontrados.first);
+              }
+            }
+          } else {
+            await _mesclarRegistroExistente(
+              txn,
+              existente,
+              recebido,
+            );
+          }
+        }
+      });
     }
 
-    return totalSalvo;
+    return itens.length;
   }
 
   /// Retorna o ID do catálogo atualmente ativo.
@@ -628,9 +846,6 @@ class BancoDados {
   }
 
   /// Consulta uma página de qualquer catálogo identificado.
-  ///
-  /// Permite à Home consultar o catálogo temporário
-  /// enquanto a importação continua.
   Future<List<Map<String, Object?>>> buscarPaginaCatalogo({
     required int catalogoId,
     String provedorId = 'padrao',
