@@ -1,4 +1,5 @@
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -34,29 +35,18 @@ class AmbienteAplicativo extends InheritedWidget {
     required super.child,
   });
 
-  bool get ehCelular =>
-      dispositivo == TipoDispositivo.celular;
-
-  bool get ehTablet =>
-      dispositivo == TipoDispositivo.tablet;
-
-  bool get ehTelevisao =>
-      dispositivo == TipoDispositivo.televisao;
-
-  bool get ehComputador =>
-      dispositivo == TipoDispositivo.computador;
-
-  bool get estaEmPaisagem =>
-      orientacao == Orientation.landscape;
+  bool get ehCelular => dispositivo == TipoDispositivo.celular;
+  bool get ehTablet => dispositivo == TipoDispositivo.tablet;
+  bool get ehTelevisao => dispositivo == TipoDispositivo.televisao;
+  bool get ehComputador => dispositivo == TipoDispositivo.computador;
+  bool get estaEmPaisagem => orientacao == Orientation.landscape;
 
   double get largura => tamanho.width;
-
   double get altura => tamanho.height;
 
   static AmbienteAplicativo of(BuildContext context) {
-    final ambiente = context
-        .dependOnInheritedWidgetOfExactType<
-            AmbienteAplicativo>();
+    final ambiente =
+        context.dependOnInheritedWidgetOfExactType<AmbienteAplicativo>();
 
     assert(
       ambiente != null,
@@ -66,25 +56,18 @@ class AmbienteAplicativo extends InheritedWidget {
     return ambiente!;
   }
 
-  static AmbienteAplicativo? maybeOf(
-    BuildContext context,
-  ) {
-    return context
-        .dependOnInheritedWidgetOfExactType<
-            AmbienteAplicativo>();
+  static AmbienteAplicativo? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<AmbienteAplicativo>();
   }
 
   @override
-  bool updateShouldNotify(
-    AmbienteAplicativo oldWidget,
-  ) {
+  bool updateShouldNotify(AmbienteAplicativo oldWidget) {
     return tamanho != oldWidget.tamanho ||
         orientacao != oldWidget.orientacao ||
         plataforma != oldWidget.plataforma ||
         dispositivo != oldWidget.dispositivo ||
         classeTela != oldWidget.classeTela ||
-        identificacaoTvConfirmada !=
-            oldWidget.identificacaoTvConfirmada;
+        identificacaoTvConfirmada != oldWidget.identificacaoTvConfirmada;
   }
 }
 
@@ -97,17 +80,15 @@ class NucleoResponsivo extends StatefulWidget {
   });
 
   @override
-  State<NucleoResponsivo> createState() =>
-      _NucleoResponsivoState();
+  State<NucleoResponsivo> createState() => _NucleoResponsivoState();
 }
 
-class _NucleoResponsivoState
-    extends State<NucleoResponsivo> {
+class _NucleoResponsivoState extends State<NucleoResponsivo> {
   static const MethodChannel _canal =
       MethodChannel('mundo_play_tv/dispositivo');
 
   bool _ehTelevisao = false;
-  bool _identificacaoConcluida = false;
+  bool _identificacaoTvConfirmada = false;
 
   @override
   void initState() {
@@ -117,31 +98,29 @@ class _NucleoResponsivoState
 
   Future<void> _detectarTelevisao() async {
     try {
-      final resultado = await _canal.invokeMethod<bool>(
-        'isTelevision',
-      );
+      final resultado = await _canal.invokeMethod<bool>('isTelevision');
 
       if (!mounted) return;
 
       setState(() {
         _ehTelevisao = resultado ?? false;
-        _identificacaoConcluida = true;
+        _identificacaoTvConfirmada = true;
       });
     } on PlatformException {
-      _finalizarIdentificacao();
+      _finalizarIdentificacaoTv();
     } on MissingPluginException {
-      _finalizarIdentificacao();
+      _finalizarIdentificacaoTv();
     } catch (_) {
-      _finalizarIdentificacao();
+      _finalizarIdentificacaoTv();
     }
   }
 
-  void _finalizarIdentificacao() {
+  void _finalizarIdentificacaoTv() {
     if (!mounted) return;
 
     setState(() {
       _ehTelevisao = false;
-      _identificacaoConcluida = true;
+      _identificacaoTvConfirmada = true;
     });
   }
 
@@ -155,24 +134,20 @@ class _NucleoResponsivoState
 
     if (plataforma == TargetPlatform.android ||
         plataforma == TargetPlatform.iOS) {
-      if (tamanho.shortestSide < 600) {
-        return TipoDispositivo.celular;
-      }
-
-      return TipoDispositivo.tablet;
+      return tamanho.shortestSide < 600
+          ? TipoDispositivo.celular
+          : TipoDispositivo.tablet;
     }
 
     return TipoDispositivo.computador;
   }
 
-  ClasseTela _identificarClasseTela(Size tamanho) {
-    final menorLado = tamanho.shortestSide;
-
-    if (menorLado < 600) {
+  ClasseTela _identificarClasseTela(double largura) {
+    if (largura < 600) {
       return ClasseTela.compacta;
     }
 
-    if (menorLado < 900) {
+    if (largura < 900) {
       return ClasseTela.intermediaria;
     }
 
@@ -181,40 +156,25 @@ class _NucleoResponsivoState
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final media = MediaQuery.of(context);
+    final media = MediaQuery.of(context);
+    final tamanho = media.size;
+    final plataforma = defaultTargetPlatform;
 
-        final tamanho = Size(
-          constraints.hasBoundedWidth
-              ? constraints.maxWidth
-              : media.size.width,
-          constraints.hasBoundedHeight
-              ? constraints.maxHeight
-              : media.size.height,
-        );
+    final dispositivo = _identificarDispositivo(
+      plataforma,
+      tamanho,
+    );
 
-        final plataforma = Theme.of(context).platform;
+    final classeTela = _identificarClasseTela(tamanho.width);
 
-        final dispositivo = _identificarDispositivo(
-          plataforma,
-          tamanho,
-        );
-
-        final classeTela =
-            _identificarClasseTela(tamanho);
-
-        return AmbienteAplicativo(
-          tamanho: tamanho,
-          orientacao: media.orientation,
-          plataforma: plataforma,
-          dispositivo: dispositivo,
-          classeTela: classeTela,
-          identificacaoTvConfirmada:
-              _identificacaoConcluida,
-          child: widget.child,
-        );
-      },
+    return AmbienteAplicativo(
+      tamanho: tamanho,
+      orientacao: media.orientation,
+      plataforma: plataforma,
+      dispositivo: dispositivo,
+      classeTela: classeTela,
+      identificacaoTvConfirmada: _identificacaoTvConfirmada,
+      child: widget.child,
     );
   }
 }
