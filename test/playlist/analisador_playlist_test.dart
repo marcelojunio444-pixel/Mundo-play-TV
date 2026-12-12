@@ -1,3 +1,4 @@
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/playlist/analisador_playlist.dart';
@@ -122,6 +123,123 @@ https://exemplo.com/conteudo/arquivo
       expect(resultado.canais, isEmpty);
       expect(resultado.filmes, isEmpty);
       expect(resultado.naoClassificados.length, 1);
+    });
+
+    test('Deve aceitar BOM no início da playlist', () {
+      const playlist = '\uFEFF#EXTM3U\n'
+          '#EXTINF:-1 group-title="Canais",Canal com BOM\n'
+          'https://exemplo.com/live/canal.m3u8';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 1);
+      expect(resultado.canais.length, 1);
+      expect(resultado.canais.first.nome, 'Canal com BOM');
+    });
+
+    test('Deve interpretar atributos com aspas simples e duplas', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="canal.teste" tvg-name='Nome, alternativo' group-title='Categoria, especial',Conteúdo Desconhecido
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+      final item = resultado.naoClassificados.single;
+
+      expect(item.tvgId, 'canal.teste');
+      expect(item.tvgName, 'Nome, alternativo');
+      expect(item.grupo, 'Categoria, especial');
+      expect(item.atributos['tvg-name'], 'Nome, alternativo');
+      expect(item.atributos['group-title'], 'Categoria, especial');
+    });
+
+    test('Deve preservar vírgulas no nome do conteúdo', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Conteúdo Desconhecido, edição especial
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.naoClassificados.single.nome,
+          'Conteúdo Desconhecido, edição especial');
+    });
+
+    test('Deve contabilizar EXTINF consecutivos sem URL', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Primeiro conteúdo
+#EXTINF:-1,Segundo conteúdo
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 1);
+      expect(resultado.linhasInvalidas, 1);
+      expect(
+        resultado.naoClassificados.single.nome,
+        'Segundo conteúdo',
+      );
+    });
+
+    test('Deve contabilizar EXTINF sem URL no final da playlist', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Conteúdo válido
+https://exemplo.com/conteudo/arquivo
+#EXTINF:-1,Conteúdo sem URL
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 1);
+      expect(resultado.linhasInvalidas, 1);
+    });
+
+    test('Deve manter listas e atributos imutáveis', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="teste" group-title="Categoria",Conteúdo Desconhecido
+https://exemplo.com/conteudo/arquivo
+''';
+
+      final resultado = analisador.analisar(playlist);
+      final item = resultado.naoClassificados.single;
+
+      expect(
+        () => resultado.naoClassificados.clear(),
+        throwsUnsupportedError,
+      );
+
+      expect(
+        () => item.atributos.clear(),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('Deve contabilizar corretamente registros válidos e inválidos', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Primeiro conteúdo
+https://exemplo.com/conteudo/primeiro
+#EXTINF:-1,Segundo conteúdo
+endereco-invalido
+#EXTINF:-1,Terceiro conteúdo
+https://exemplo.com/conteudo/terceiro
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 2);
+      expect(resultado.linhasInvalidas, 1);
+      expect(resultado.total,
+          resultado.canais.length +
+              resultado.filmes.length +
+              resultado.series.length +
+              resultado.naoClassificados.length);
     });
   });
 }
