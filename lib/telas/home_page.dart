@@ -1,5 +1,10 @@
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../banco_dados.dart';
+import 'catalogo_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -14,9 +19,12 @@ class _HomePageState extends State<HomePage> {
   static const Color roxo = Color(0xFF793BFF);
   static const Color verde = Color(0xFF00E5A0);
 
+  final BancoDados banco = BancoDados();
+
   bool menuExpandido = true;
   int paginaDestaque = 0;
-  String categoriaSelecionada = 'Início';
+
+  late Future<Map<String, int>> contagens;
 
   final List<Map<String, dynamic>> destaques = [
     {
@@ -44,23 +52,91 @@ class _HomePageState extends State<HomePage> {
       'nome': 'TV ao vivo',
       'descricao': 'Canais de televisão',
       'icone': Icons.live_tv,
+      'tipo': 'canal',
     },
     {
       'nome': 'Filmes',
       'descricao': 'Catálogo de filmes',
       'icone': Icons.movie,
+      'tipo': 'filme',
     },
     {
       'nome': 'Séries',
       'descricao': 'Temporadas e episódios',
       'icone': Icons.video_library,
+      'tipo': 'serie',
     },
   ];
 
-  void selecionarCategoria(String nome) {
+  @override
+  void initState() {
+    super.initState();
+    contagens = carregarContagens();
+  }
+
+  Future<Map<String, int>> carregarContagens() async {
+    final resultados = await Future.wait([
+      banco.contarItens(provedorId: 'padrao', tipo: 'canal'),
+      banco.contarItens(provedorId: 'padrao', tipo: 'filme'),
+      banco.contarItens(provedorId: 'padrao', tipo: 'serie'),
+    ]);
+
+    return {
+      'canal': resultados[0],
+      'filme': resultados[1],
+      'serie': resultados[2],
+    };
+  }
+
+  void atualizarContagens() {
     setState(() {
-      categoriaSelecionada = nome;
+      contagens = carregarContagens();
     });
+  }
+
+  void abrirCatalogo(String nome) {
+    final categoria = categorias.where(
+      (item) => item['nome'] == nome,
+    );
+
+    if (categoria.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Esta opção ainda será implementada.'),
+        ),
+      );
+      return;
+    }
+
+    final item = categoria.first;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CatalogoPage(
+          titulo: item['nome'] as String,
+          tipo: item['tipo'] as String,
+        ),
+      ),
+    );
+  }
+
+  void selecionarCategoria(String nome) {
+    if (nome == 'Início') return;
+
+    if (nome == 'TV ao vivo' || nome == 'Filmes' || nome == 'Séries') {
+      if (MediaQuery.of(context).size.width < 900) {
+        Navigator.pop(context);
+      }
+      abrirCatalogo(nome);
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Esta opção ainda será implementada.'),
+      ),
+    );
 
     if (MediaQuery.of(context).size.width < 900) {
       Navigator.pop(context);
@@ -115,7 +191,7 @@ class _HomePageState extends State<HomePage> {
               children: itens.map((item) {
                 final nome = item['nome'] as String;
                 final icone = item['icone'] as IconData;
-                final selecionado = categoriaSelecionada == nome;
+                final selecionado = nome == 'Início';
 
                 return Padding(
                   padding: const EdgeInsets.symmetric(
@@ -224,39 +300,99 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget construirCardCategoria(Map<String, dynamic> item) {
+  Widget construirCardCategoria(
+    Map<String, dynamic> item,
+    Map<String, int> totais,
+  ) {
+    final tipo = item['tipo'] as String;
+    final total = totais[tipo] ?? 0;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => abrirCatalogo(item['nome'] as String),
+      child: Container(
+        width: 190,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: painel,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              item['icone'] as IconData,
+              color: verde,
+              size: 34,
+            ),
+            const Spacer(),
+            Text(
+              item['nome'] as String,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              '$total conteúdos',
+              style: const TextStyle(
+                color: verde,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              item['descricao'] as String,
+              style: const TextStyle(
+                color: Colors.white54,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget construirResumo(Map<String, int> totais) {
+    final totalGeral = totais.values.fold<int>(
+      0,
+      (soma, valor) => soma + valor,
+    );
+
     return Container(
-      width: 190,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: painel,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white10),
+        borderRadius: BorderRadius.circular(14),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Icon(
-            item['icone'] as IconData,
+          const Icon(
+            Icons.video_library_outlined,
             color: verde,
-            size: 34,
+            size: 32,
           ),
-          const Spacer(),
-          Text(
-            item['nome'] as String,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              totalGeral == 0
+                  ? 'Nenhum conteúdo importado. Adicione sua lista M3U para preencher o catálogo.'
+                  : 'Seu catálogo possui $totalGeral conteúdos importados.',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 13,
+              ),
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            item['descricao'] as String,
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 12,
-            ),
+          IconButton(
+            tooltip: 'Atualizar catálogo',
+            onPressed: atualizarContagens,
+            icon: const Icon(Icons.refresh, color: verde),
           ),
         ],
       ),
@@ -264,121 +400,129 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget construirConteudo() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final largura = constraints.maxWidth;
-        final alturaDestaque = largura < 600 ? 190.0 : 230.0;
+    return FutureBuilder<Map<String, int>>(
+      future: contagens,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Text(
+              'Erro ao consultar o catálogo: ${snapshot.error}',
+              style: const TextStyle(color: Colors.white70),
+              textAlign: TextAlign.center,
+            ),
+          );
+        }
 
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text(
-              'Bem-vindo ao Mundo Play TV',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Seu entretenimento começa aqui.',
-              style: TextStyle(color: Colors.white54),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              height: alturaDestaque,
-              child: PageView.builder(
-                itemCount: destaques.length,
-                onPageChanged: (index) {
-                  setState(() {
-                    paginaDestaque = index;
-                  });
-                },
-                itemBuilder: (context, index) {
-                  return construirDestaque(destaques[index]);
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(destaques.length, (index) {
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  width: paginaDestaque == index ? 22 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: paginaDestaque == index
-                        ? verde
-                        : Colors.white30,
-                    borderRadius: BorderRadius.circular(10),
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: verde),
+          );
+        }
+
+        final totais = snapshot.data!;
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final alturaDestaque =
+                constraints.maxWidth < 600 ? 190.0 : 230.0;
+
+            return ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Text(
+                  'Bem-vindo ao Mundo Play TV',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
                   ),
-                );
-              }),
-            ),
-            const SizedBox(height: 32),
-            const Text(
-              'Explore as categorias',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 145,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: categorias.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  return construirCardCategoria(categorias[index]);
-                },
-              ),
-            ),
-            const SizedBox(height: 32),
-            const Text(
-              'Continue explorando',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: painel,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.video_library_outlined,
-                    color: verde,
-                    size: 32,
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Seu entretenimento começa aqui.',
+                  style: TextStyle(color: Colors.white54),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  height: alturaDestaque,
+                  child: PageView.builder(
+                    itemCount: destaques.length,
+                    onPageChanged: (index) {
+                      setState(() {
+                        paginaDestaque = index;
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      return construirDestaque(destaques[index]);
+                    },
                   ),
-                  SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      'Seu catálogo aparecerá aqui depois que a conexão com seu provedor for implementada.',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 13,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(destaques.length, (index) {
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      width: paginaDestaque == index ? 22 : 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: paginaDestaque == index
+                            ? verde
+                            : Colors.white30,
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                    ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 32),
+                const Text(
+                  'Explore as categorias',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
-                ],
-              ),
-            ),
-          ],
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 165,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: categorias.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      return construirCardCategoria(
+                        categorias[index],
+                        totais,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 32),
+                const Text(
+                  'Seu catálogo',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                construirResumo(totais),
+              ],
+            );
+          },
         );
       },
     );
+  }
+
+  @override
+  void dispose() {
+    unawaited(banco.fechar());
+    super.dispose();
   }
 
   @override
@@ -417,17 +561,9 @@ class _HomePageState extends State<HomePage> {
             ),
             actions: [
               IconButton(
-                tooltip: 'Buscar',
-                icon: const Icon(Icons.search),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'A busca será implementada na próxima etapa.',
-                      ),
-                    ),
-                  );
-                },
+                tooltip: 'Atualizar catálogo',
+                icon: const Icon(Icons.refresh),
+                onPressed: atualizarContagens,
               ),
               const SizedBox(width: 8),
             ],
