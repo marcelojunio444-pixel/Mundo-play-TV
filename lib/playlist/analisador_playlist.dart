@@ -70,9 +70,12 @@ class AnalisadorPlaylist {
   );
 
   ResultadoAnalisePlaylist analisar(String conteudo) {
-    final linhas = conteudo.replaceFirst('\uFEFF', '').split(
-          RegExp(r'\r?\n'),
-        );
+    final conteudoSemBOM = conteudo.replaceFirst('\uFEFF', '');
+
+    // Aceita arquivos com finais de linha LF, CRLF ou CR.
+    final linhas = conteudoSemBOM.split(
+      RegExp(r'\r\n|\n|\r'),
+    );
 
     final canais = <ItemPlaylist>[];
     final filmes = <ItemPlaylist>[];
@@ -80,15 +83,20 @@ class AnalisadorPlaylist {
     final naoClassificados = <ItemPlaylist>[];
 
     String? linhaExtinf;
+
     int validas = 0;
     int invalidas = 0;
 
     for (final linhaOriginal in linhas) {
       final linha = linhaOriginal.trim();
 
-      if (linha.isEmpty) continue;
+      if (linha.isEmpty) {
+        continue;
+      }
 
       if (linha.startsWith('#EXTINF:')) {
+        // Um novo EXTINF antes da URL anterior indica
+        // que o registro anterior estava incompleto.
         if (linhaExtinf != null) {
           invalidas++;
         }
@@ -97,19 +105,24 @@ class AnalisadorPlaylist {
         continue;
       }
 
+      // Diretivas M3U não representam endereços de conteúdo.
       if (linha.startsWith('#')) {
         continue;
       }
 
+      // Ignora linhas que não possuem um EXTINF associado.
       if (linhaExtinf == null) {
         continue;
       }
 
       final item = _criarItem(linhaExtinf, linha);
 
+      // Cada EXTINF é consumido uma única vez,
+      // mesmo quando a URL ou os dados são inválidos.
+      linhaExtinf = null;
+
       if (item == null) {
         invalidas++;
-        linhaExtinf = null;
         continue;
       }
 
@@ -132,10 +145,9 @@ class AnalisadorPlaylist {
           naoClassificados.add(item);
           break;
       }
-
-      linhaExtinf = null;
     }
 
+    // Registra um último EXTINF que não recebeu URL.
     if (linhaExtinf != null) {
       invalidas++;
     }
@@ -164,16 +176,20 @@ class AnalisadorPlaylist {
     final cabecalho = extinf.substring(0, separador);
     final nome = extinf.substring(separador + 1).trim();
 
-    if (nome.isEmpty) return null;
+    if (nome.isEmpty) {
+      return null;
+    }
 
     final atributos = <String, String>{};
 
     for (final correspondencia in _atributoRegex.allMatches(cabecalho)) {
       final chave = correspondencia.group(1)!.toLowerCase();
+
       var valor = correspondencia.group(2)!.trim();
 
-      if ((valor.startsWith('"') && valor.endsWith('"')) ||
-          (valor.startsWith("'") && valor.endsWith("'"))) {
+      if (valor.length >= 2 &&
+          ((valor.startsWith('"') && valor.endsWith('"')) ||
+              (valor.startsWith("'") && valor.endsWith("'")))) {
         valor = valor.substring(1, valor.length - 1);
       }
 
@@ -205,8 +221,8 @@ class AnalisadorPlaylist {
       atributos: Map.unmodifiable(atributos),
       tipo: tipo,
       confianca: resultado.confianca,
-      evidencias: resultado.evidencias,
-      alertas: resultado.alertas,
+      evidencias: List.unmodifiable(resultado.evidencias),
+      alertas: List.unmodifiable(resultado.alertas),
       temporada: resultado.temporada,
       episodio: resultado.episodio,
     );
@@ -240,6 +256,7 @@ class AnalisadorPlaylist {
         if (caractere == aspasAbertas) {
           aspasAbertas = null;
         }
+
         continue;
       }
 
@@ -257,10 +274,27 @@ class AnalisadorPlaylist {
   }
 
   bool _urlPareceValida(String valor) {
-    final uri = Uri.tryParse(valor.trim());
+    final endereco = valor.trim();
 
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
+    if (endereco.isEmpty) {
+      return false;
+    }
+
+    // URLs de playlist não devem conter espaços ou controles.
+    if (RegExp(r'[\s\u0000-\u001F\u007F]').hasMatch(endereco)) {
+      return false;
+    }
+
+    final uri = Uri.tryParse(endereco);
+
+    if (uri == null) {
+      return false;
+    }
+
+    final esquema = uri.scheme.toLowerCase();
+
+    return (esquema == 'http' || esquema == 'https') &&
+        uri.hasAuthority &&
         uri.host.isNotEmpty;
   }
 }
