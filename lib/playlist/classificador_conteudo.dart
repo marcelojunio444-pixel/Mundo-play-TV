@@ -29,25 +29,40 @@ class ClassificadorConteudo {
   static const int pontuacaoMinima = 5;
   static const int diferencaMinima = 3;
 
-  static const Map<CategoriaClassificada, List<String>> gruposConhecidos = {
+  static const Map<CategoriaClassificada, List<String>>
+      gruposConhecidos = {
     CategoriaClassificada.canal: [
       'tv',
       'tv ao vivo',
       'canais',
+      'canal',
       'channels',
+      'channel',
       'live',
       'live tv',
+      'live channels',
       'televisao',
+      'television',
+      'iptv',
       'radio',
+      'radios',
+      'web tv',
     ],
     CategoriaClassificada.filme: [
       'filme',
       'filmes',
       'movie',
       'movies',
+      'film',
+      'films',
       'vod',
+      'video on demand',
       'cinema',
       'lancamentos',
+      'new movies',
+      'recent movies',
+      'filmes recentes',
+      'filmes novos',
     ],
     CategoriaClassificada.serie: [
       'serie',
@@ -56,13 +71,61 @@ class ClassificadorConteudo {
       'shows',
       'temporadas',
       'episodios',
+      'seasons',
+      'episodes',
+      'series tv',
+      'series completas',
+      'series novas',
     ],
   };
 
-  static final RegExp _padraoEpisodio = RegExp(
-    r'\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\b',
-    caseSensitive: false,
-  );
+  static const Map<String, CategoriaClassificada>
+      _categoriasDeclaradas = {
+    'movie': CategoriaClassificada.filme,
+    'movies': CategoriaClassificada.filme,
+    'film': CategoriaClassificada.filme,
+    'films': CategoriaClassificada.filme,
+    'filme': CategoriaClassificada.filme,
+    'filmes': CategoriaClassificada.filme,
+    'vod': CategoriaClassificada.filme,
+    'video on demand': CategoriaClassificada.filme,
+    'series': CategoriaClassificada.serie,
+    'serie': CategoriaClassificada.serie,
+    'show': CategoriaClassificada.serie,
+    'shows': CategoriaClassificada.serie,
+    'tv show': CategoriaClassificada.serie,
+    'episode': CategoriaClassificada.serie,
+    'episodes': CategoriaClassificada.serie,
+    'live': CategoriaClassificada.canal,
+    'live tv': CategoriaClassificada.canal,
+    'channel': CategoriaClassificada.canal,
+    'channels': CategoriaClassificada.canal,
+    'tv': CategoriaClassificada.canal,
+    'canal': CategoriaClassificada.canal,
+    'canais': CategoriaClassificada.canal,
+    'radio': CategoriaClassificada.canal,
+  };
+
+  static final List<RegExp> _padroesEpisodio = [
+    RegExp(
+      r'\bS(\d{1,2})\s*E(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(\d{1,2})\s*[xX]\s*(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(?:temporada|season|temp)\s*(\d{1,2})'
+      r'\s*(?:episodio|episode|ep)\s*(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(\d{1,2})[ªa]?\s*temporada'
+      r'\s*(?:episodio|ep)\s*(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+  ];
 
   ResultadoClassificacao classificar({
     required String nome,
@@ -81,151 +144,286 @@ class ClassificadorConteudo {
       CategoriaClassificada.serie: 0,
     };
 
-    final grupoNormalizado = normalizar(grupo);
-    final nomeNormalizado = normalizar(nome);
+    void adicionarPontos(
+      CategoriaClassificada categoria,
+      int valor,
+      String evidencia,
+    ) {
+      pontos[categoria] = pontos[categoria]! + valor;
 
-    // 1. Categoria informada pelo provedor.
+      if (!evidencias.contains(evidencia)) {
+        evidencias.add(evidencia);
+      }
+    }
+
+    final nomeNormalizado = normalizar(nome);
+    final grupoNormalizado = normalizar(grupo);
+
+    final uri = Uri.tryParse(url.trim());
+
+    if (nomeNormalizado.isEmpty) {
+      alertas.add('Nome do conteúdo ausente.');
+    }
+
+    if (url.trim().isEmpty || !_urlValida(url)) {
+      alertas.add(
+        'Endereço não é uma URL HTTP ou HTTPS válida.',
+      );
+    }
+
+    if (alertas.isNotEmpty) {
+      return ResultadoClassificacao(
+        categoria: CategoriaClassificada.naoClassificado,
+        confianca: 0,
+        evidencias: List.unmodifiable(evidencias),
+        alertas: List.unmodifiable(alertas),
+      );
+    }
+
+    // 1. Analisa os grupos informados pelo provedor.
+    final partesGrupo = grupoNormalizado
+        .split(RegExp(r'[/|>,;]+'))
+        .map((parte) => parte.trim())
+        .where((parte) => parte.isNotEmpty)
+        .toList();
+
     for (final entrada in gruposConhecidos.entries) {
-      if (_grupoCorresponde(grupoNormalizado, entrada.value)) {
-        pontos[entrada.key] = pontos[entrada.key]! + 7;
-        evidencias.add(
-          'O grupo do provedor indica ${entrada.key.name}.',
+      final corresponde = entrada.value.any((conhecido) {
+        return partesGrupo.any(
+          (parte) => _grupoCorresponde(parte, conhecido),
+        );
+      });
+
+      if (corresponde) {
+        adicionarPontos(
+          entrada.key,
+          6,
+          'Categoria identificada pelo grupo do provedor.',
         );
       }
     }
 
-    // 2. Metadados de categoria.
-    final tipoDeclarado = normalizar(
-      atributos['content-type'] ??
-          atributos['category'] ??
-          atributos['type'] ??
-          '',
-    );
+    // 2. Analisa os atributos e metadados.
+    final atributosNormalizados = <String, String>{};
 
-    final declaracoes = <String, CategoriaClassificada>{
-      'movie': CategoriaClassificada.filme,
-      'filme': CategoriaClassificada.filme,
-      'vod': CategoriaClassificada.filme,
-      'series': CategoriaClassificada.serie,
-      'serie': CategoriaClassificada.serie,
-      'show': CategoriaClassificada.serie,
-      'live': CategoriaClassificada.canal,
-      'channel': CategoriaClassificada.canal,
-      'canal': CategoriaClassificada.canal,
-    };
-
-    final categoriaDeclarada = declaracoes[tipoDeclarado];
-
-    if (categoriaDeclarada != null) {
-      pontos[categoriaDeclarada] = pontos[categoriaDeclarada]! + 6;
-      evidencias.add('Metadado de categoria identificado.');
+    for (final entrada in atributos.entries) {
+      atributosNormalizados[normalizar(entrada.key)] =
+          normalizar(entrada.value);
     }
 
-    // 3. Identificação de temporada e episódio.
-    final episodioMatch = _padraoEpisodio.firstMatch(nome);
+    const chavesCategoria = [
+      'content type',
+      'content category',
+      'category',
+      'type',
+      'stream type',
+      'stream category',
+      'media type',
+      'tipo de conteudo',
+      'tipo',
+    ];
 
+    for (final chave in chavesCategoria) {
+      final valor = atributosNormalizados[chave];
+
+      if (valor == null || valor.isEmpty) {
+        continue;
+      }
+
+      final categoria = _categoriasDeclaradas[valor];
+
+      if (categoria != null) {
+        adicionarPontos(
+          categoria,
+          7,
+          'Metadado do provedor declara a categoria.',
+        );
+        break;
+      }
+    }
+
+    // 3. Identifica temporada e episódio.
     int? temporada;
     int? episodio;
 
-    if (episodioMatch != null) {
-      temporada = int.tryParse(
-        episodioMatch.group(1) ?? episodioMatch.group(3) ?? '',
-      );
+    for (final padrao in _padroesEpisodio) {
+      final resultado = padrao.firstMatch(nome);
 
-      episodio = int.tryParse(
-        episodioMatch.group(2) ?? episodioMatch.group(4) ?? '',
-      );
+      if (resultado == null) {
+        continue;
+      }
+
+      temporada = int.tryParse(resultado.group(1) ?? '');
+      episodio = int.tryParse(resultado.group(2) ?? '');
 
       if (temporada != null && episodio != null) {
-        pontos[CategoriaClassificada.serie] =
-            pontos[CategoriaClassificada.serie]! + 8;
-
-        evidencias.add(
+        adicionarPontos(
+          CategoriaClassificada.serie,
+          9,
           'Nome contém identificação de temporada e episódio.',
         );
+        break;
       }
     }
 
-    // 4. Padrões de endereço.
-    final caminho = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+    // 4. Analisa os caminhos da URL.
+    final segmentos = uri!.pathSegments
+        .map(normalizar)
+        .where((segmento) => segmento.isNotEmpty)
+        .toList();
 
-    if (RegExp(r'/(movie|movies|vod)/').hasMatch(caminho)) {
-      pontos[CategoriaClassificada.filme] =
-          pontos[CategoriaClassificada.filme]! + 3;
+    const caminhosFilme = [
+      'movie',
+      'movies',
+      'film',
+      'films',
+      'vod',
+    ];
 
-      evidencias.add('Caminho do endereço indica VOD.');
+    const caminhosSerie = [
+      'series',
+      'serie',
+      'shows',
+      'show',
+      'episode',
+      'episodes',
+    ];
+
+    const caminhosCanal = [
+      'live',
+      'channel',
+      'channels',
+      'tv',
+    ];
+
+    if (segmentos.any(caminhosFilme.contains)) {
+      adicionarPontos(
+        CategoriaClassificada.filme,
+        7,
+        'Caminho da URL indica conteúdo de filme.',
+      );
     }
 
-    if (RegExp(r'/(series|serie)/').hasMatch(caminho)) {
-      pontos[CategoriaClassificada.serie] =
-          pontos[CategoriaClassificada.serie]! + 3;
-
-      evidencias.add('Caminho do endereço indica série.');
+    if (segmentos.any(caminhosSerie.contains)) {
+      adicionarPontos(
+        CategoriaClassificada.serie,
+        7,
+        'Caminho da URL indica conteúdo de série.',
+      );
     }
 
-    if (RegExp(r'/(live|channel)/').hasMatch(caminho)) {
-      pontos[CategoriaClassificada.canal] =
-          pontos[CategoriaClassificada.canal]! + 3;
-
-      evidencias.add('Caminho do endereço indica transmissão.');
+    if (segmentos.any(caminhosCanal.contains)) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        7,
+        'Caminho da URL indica transmissão de canal.',
+      );
     }
 
-    // 5. Extensões: evidência auxiliar, nunca decisiva.
-    if (RegExp(r'\.(mp4|mkv|avi|mov|m4v)$').hasMatch(caminho)) {
-      evidencias.add('Arquivo com extensão de vídeo.');
-    }
+    // 5. Analisa parâmetros da URL.
+    final parametros = uri.queryParameters;
 
-    if (RegExp(r'\.(ts|m3u8)$').hasMatch(caminho)) {
-      evidencias.add('Endereço com extensão comum em transmissões.');
+    const chavesUrl = [
+      'type',
+      'category',
+      'content_type',
+      'stream_type',
+      'media_type',
+    ];
+
+    for (final chave in chavesUrl) {
+      String? valor;
+
+      for (final entrada in parametros.entries) {
+        if (normalizar(entrada.key) == normalizar(chave)) {
+          valor = normalizar(entrada.value);
+          break;
+        }
+      }
+
+      if (valor == null || valor.isEmpty) {
+        continue;
+      }
+
+      final categoria = _categoriasDeclaradas[valor];
+
+      if (categoria != null) {
+        adicionarPontos(
+          categoria,
+          5,
+          'Parâmetro da URL indica a categoria do conteúdo.',
+        );
+        break;
+      }
     }
 
     // 6. Identificadores de programação.
+    // São indícios fracos, nunca prova isolada de canal.
     if (tvgId.trim().isNotEmpty) {
-      pontos[CategoriaClassificada.canal] =
-          pontos[CategoriaClassificada.canal]! + 2;
-
-      evidencias.add('Identificador tvg-id presente.');
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        1,
+        'Identificador tvg-id presente.',
+      );
     }
 
     if (tvgName.trim().isNotEmpty) {
-      pontos[CategoriaClassificada.canal] =
-          pontos[CategoriaClassificada.canal]! + 1;
-
-      evidencias.add('Identificador tvg-name presente.');
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        1,
+        'Identificador tvg-name presente.',
+      );
     }
 
-    // 7. O ano isolado não comprova que seja um filme.
+    // 7. Extensões indicam formato, não categoria.
+    final caminho = uri.path.toLowerCase();
+
+    if (RegExp(r'\.(mp4|mkv|avi|mov|m4v)$').hasMatch(caminho)) {
+      evidencias.add(
+        'URL termina com extensão de arquivo de vídeo.',
+      );
+    }
+
+    if (RegExp(r'\.(ts|m3u8)$').hasMatch(caminho)) {
+      evidencias.add(
+        'URL utiliza formato comum em transmissões de mídia.',
+      );
+    }
+
+    // 8. O ano isolado não comprova que seja um filme.
     if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(nome)) {
-      evidencias.add('Nome contém possível ano de lançamento.');
+      evidencias.add(
+        'Nome contém possível ano de lançamento.',
+      );
     }
 
-    // 8. Verificação de conflitos.
+    // 9. Ordena as categorias pela pontuação.
     final ordenadas = pontos.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
     final primeira = ordenadas[0];
     final segunda = ordenadas[1];
 
-    if (primeira.value > 0 &&
-        segunda.value > 0 &&
+    if (primeira.value == 0) {
+      alertas.add(
+        'Não foram encontradas evidências suficientes.',
+      );
+    }
+
+    if (segunda.value > 0 &&
         primeira.value - segunda.value < diferencaMinima) {
       alertas.add(
         'Existem evidências conflitantes entre categorias.',
       );
     }
 
-    if (nomeNormalizado.isEmpty || url.trim().isEmpty) {
-      alertas.add('Nome ou endereço ausente.');
+    if (primeira.value < pontuacaoMinima) {
+      alertas.add(
+        'Pontuação abaixo do mínimo necessário.',
+      );
     }
 
-    if (!_urlValida(url)) {
-      alertas.add('Endereço não é uma URL HTTP ou HTTPS válida.');
-    }
-
-    // 9. Decisão conservadora.
-    if (alertas.isNotEmpty ||
-        primeira.value < pontuacaoMinima ||
-        primeira.value - segunda.value < diferencaMinima) {
+    if (alertas.isNotEmpty) {
       alertas.add(
         'Conteúdo encaminhado para Não classificados.',
       );
@@ -235,20 +433,30 @@ class ClassificadorConteudo {
         confianca: 0,
         evidencias: List.unmodifiable(evidencias),
         alertas: List.unmodifiable(alertas),
+        temporada: temporada,
+        episodio: episodio,
       );
     }
 
-    final confianca =
-        primeira.value / (primeira.value + segunda.value + 1);
+    // 10. Calcula a confiança.
+    final confianca = primeira.value /
+        (primeira.value + segunda.value + 1);
 
     if (confianca < confiancaMinima) {
-      alertas.add('Confiança abaixo do limite estabelecido.');
+      alertas.add(
+        'Confiança abaixo do limite estabelecido.',
+      );
+      alertas.add(
+        'Conteúdo encaminhado para Não classificados.',
+      );
 
       return ResultadoClassificacao(
         categoria: CategoriaClassificada.naoClassificado,
         confianca: confianca,
         evidencias: List.unmodifiable(evidencias),
         alertas: List.unmodifiable(alertas),
+        temporada: temporada,
+        episodio: episodio,
       );
     }
 
@@ -266,22 +474,27 @@ class ClassificadorConteudo {
     );
   }
 
-  bool _grupoCorresponde(String grupo, List<String> conhecidos) {
-    final partes = grupo
-        .split(RegExp(r'[/|>]+'))
-        .map(normalizar)
-        .toList();
+  bool _grupoCorresponde(String grupo, String conhecido) {
+    if (grupo == conhecido) {
+      return true;
+    }
 
-    return conhecidos.any(
-      (conhecido) => partes.contains(conhecido),
-    );
+    // TV isolado só corresponde quando é o grupo inteiro.
+    if (conhecido == 'tv') {
+      return false;
+    }
+
+    return grupo.startsWith('$conhecido ') ||
+        grupo.endsWith(' $conhecido') ||
+        grupo.contains(' $conhecido ');
   }
 
   bool _urlValida(String valor) {
-    final uri = Uri.tryParse(valor);
+    final uri = Uri.tryParse(valor.trim());
 
     return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        (uri.scheme.toLowerCase() == 'http' ||
+            uri.scheme.toLowerCase() == 'https') &&
         uri.host.isNotEmpty;
   }
 
@@ -293,13 +506,24 @@ class ClassificadorConteudo {
         .replaceAll('à', 'a')
         .replaceAll('ã', 'a')
         .replaceAll('â', 'a')
+        .replaceAll('ä', 'a')
         .replaceAll('é', 'e')
+        .replaceAll('è', 'e')
         .replaceAll('ê', 'e')
+        .replaceAll('ë', 'e')
         .replaceAll('í', 'i')
+        .replaceAll('ì', 'i')
+        .replaceAll('î', 'i')
+        .replaceAll('ï', 'i')
         .replaceAll('ó', 'o')
-        .replaceAll('ô', 'o')
+        .replaceAll('ò', 'o')
         .replaceAll('õ', 'o')
+        .replaceAll('ô', 'o')
+        .replaceAll('ö', 'o')
         .replaceAll('ú', 'u')
+        .replaceAll('ù', 'u')
+        .replaceAll('û', 'u')
+        .replaceAll('ü', 'u')
         .replaceAll('ç', 'c')
         .replaceAll(RegExp(r'[_-]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ');
