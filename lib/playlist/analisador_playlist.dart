@@ -72,7 +72,6 @@ class AnalisadorPlaylist {
   ResultadoAnalisePlaylist analisar(String conteudo) {
     final conteudoSemBOM = conteudo.replaceFirst('\uFEFF', '');
 
-    // Aceita arquivos com finais de linha LF, CRLF ou CR.
     final linhas = conteudoSemBOM.split(
       RegExp(r'\r\n|\n|\r'),
     );
@@ -95,8 +94,6 @@ class AnalisadorPlaylist {
       }
 
       if (linha.startsWith('#EXTINF:')) {
-        // Um novo EXTINF antes da URL anterior indica
-        // que o registro anterior estava incompleto.
         if (linhaExtinf != null) {
           invalidas++;
         }
@@ -105,20 +102,16 @@ class AnalisadorPlaylist {
         continue;
       }
 
-      // Diretivas M3U não representam endereços de conteúdo.
       if (linha.startsWith('#')) {
         continue;
       }
 
-      // Ignora linhas que não possuem um EXTINF associado.
       if (linhaExtinf == null) {
         continue;
       }
 
       final item = _criarItem(linhaExtinf, linha);
 
-      // Cada EXTINF é consumido uma única vez,
-      // mesmo quando a URL ou os dados são inválidos.
       linhaExtinf = null;
 
       if (item == null) {
@@ -147,7 +140,6 @@ class AnalisadorPlaylist {
       }
     }
 
-    // Registra um último EXTINF que não recebeu URL.
     if (linhaExtinf != null) {
       invalidas++;
     }
@@ -163,7 +155,9 @@ class AnalisadorPlaylist {
   }
 
   ItemPlaylist? _criarItem(String extinf, String url) {
-    if (!_urlPareceValida(url)) {
+    final endereco = _normalizarUrl(url);
+
+    if (endereco == null) {
       return null;
     }
 
@@ -200,10 +194,9 @@ class AnalisadorPlaylist {
     final tvgId = atributos['tvg-id'] ?? '';
     final tvgName = atributos['tvg-name'] ?? '';
 
-    // Toda decisão de categoria passa pelo mesmo classificador.
     final resultado = classificador.classificar(
       nome: nome,
-      url: url,
+      url: endereco,
       grupo: grupo,
       tvgId: tvgId,
       tvgName: tvgName,
@@ -214,7 +207,7 @@ class AnalisadorPlaylist {
 
     return ItemPlaylist(
       nome: nome,
-      url: url,
+      url: endereco,
       grupo: grupo,
       tvgId: tvgId,
       tvgName: tvgName,
@@ -226,6 +219,38 @@ class AnalisadorPlaylist {
       temporada: resultado.temporada,
       episodio: resultado.episodio,
     );
+  }
+
+  String? _normalizarUrl(String valor) {
+    final endereco = valor.trim();
+
+    if (endereco.isEmpty) {
+      return null;
+    }
+
+    if (RegExp(r'[\u0000-\u001F\u007F]').hasMatch(endereco)) {
+      return null;
+    }
+
+    // Espaços em caminhos e nomes de arquivos são codificados
+    // sem descartar o registro da playlist.
+    final enderecoCodificado = endereco.replaceAll(' ', '%20');
+
+    final uri = Uri.tryParse(enderecoCodificado);
+
+    if (uri == null) {
+      return null;
+    }
+
+    final esquema = uri.scheme.toLowerCase();
+
+    if ((esquema != 'http' && esquema != 'https') ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty) {
+      return null;
+    }
+
+    return enderecoCodificado;
   }
 
   TipoConteudo _converterCategoria(CategoriaClassificada categoria) {
@@ -244,8 +269,6 @@ class AnalisadorPlaylist {
     }
   }
 
-  // Procura a vírgula que separa os atributos do nome.
-  // Ignora vírgulas que estejam dentro de aspas.
   int _localizarSeparadorNome(String linha) {
     String? aspasAbertas;
 
@@ -271,30 +294,5 @@ class AnalisadorPlaylist {
     }
 
     return -1;
-  }
-
-  bool _urlPareceValida(String valor) {
-    final endereco = valor.trim();
-
-    if (endereco.isEmpty) {
-      return false;
-    }
-
-    // URLs de playlist não devem conter espaços ou controles.
-    if (RegExp(r'[\s\u0000-\u001F\u007F]').hasMatch(endereco)) {
-      return false;
-    }
-
-    final uri = Uri.tryParse(endereco);
-
-    if (uri == null) {
-      return false;
-    }
-
-    final esquema = uri.scheme.toLowerCase();
-
-    return (esquema == 'http' || esquema == 'https') &&
-        uri.hasAuthority &&
-        uri.host.isNotEmpty;
   }
 }
