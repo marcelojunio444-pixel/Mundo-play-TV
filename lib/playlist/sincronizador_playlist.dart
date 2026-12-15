@@ -29,7 +29,7 @@ class ImportacaoPlaylist {
     try {
       await conclusao;
     } catch (_) {
-      // A falha da importação já é disponibilizada em conclusao.
+      // A falha já está disponível em conclusao.
     } finally {
       await _liberarRecursos();
     }
@@ -46,6 +46,12 @@ class SincronizadorPlaylist {
 
   static const int tamanhoLotePadrao = 500;
 
+  /// Bloqueio compartilhado entre todas as instâncias.
+  ///
+  /// Impede que duas importações do mesmo provedor
+  /// apaguem os catálogos temporários uma da outra.
+  static final Map<String, Future<void>> _travasPorProvedor = {};
+
   bool _encerrado = false;
 
   SincronizadorPlaylist({
@@ -56,10 +62,44 @@ class SincronizadorPlaylist {
         _carregadorProprio = carregador == null,
         _bancoProprio = banco == null;
 
+  /// Reserva o bloqueio exclusivo de um provedor.
+  ///
+  /// O bloqueio permanece reservado até a função de
+  /// liberação ser chamada.
+  Future<Future<void> Function()> _reservarTrava(
+    String provedorId,
+  ) async {
+    final anterior =
+        _travasPorProvedor[provedorId] ?? Future<void>.value();
+
+    final liberacao = Completer<void>();
+    final atual = liberacao.future;
+
+    _travasPorProvedor[provedorId] = atual;
+
+    await anterior;
+
+    var liberada = false;
+
+    return () {
+      if (liberada) return;
+
+      liberada = true;
+
+      if (identical(_travasPorProvedor[provedorId], atual)) {
+        _travasPorProvedor.remove(provedorId);
+      }
+
+      if (!liberacao.isCompleted) {
+        liberacao.complete();
+      }
+    };
+  }
+
   /// Importação tradicional.
   ///
-  /// Aguarda todos os conteúdos e ativa o catálogo
-  /// somente quando a importação termina com sucesso.
+  /// Ativa o catálogo somente quando toda a importação
+  /// termina com sucesso.
   Future<int> sincronizar(
     String endereco, {
     String provedorId = 'padrao',
@@ -72,23 +112,29 @@ class SincronizadorPlaylist {
       tamanhoLote,
     );
 
-    final catalogoId = await _banco.iniciarCatalogo(
-      provedorId: provedorId,
-    );
+    final liberarTrava = await _reservarTrava(provedorId);
 
-    return _executarImportacao(
-      endereco: endereco,
-      provedorId: provedorId,
-      tamanhoLote: tamanhoLote,
-      catalogoId: catalogoId,
-      aoSalvar: aoSalvar,
-    );
+    try {
+      final catalogoId = await _banco.iniciarCatalogo(
+        provedorId: provedorId,
+      );
+
+      return await _executarImportacao(
+        endereco: endereco,
+        provedorId: provedorId,
+        tamanhoLote: tamanhoLote,
+        catalogoId: catalogoId,
+        aoSalvar: aoSalvar,
+      );
+    } finally {
+      liberarTrava();
+    }
   }
 
   /// Inicia a importação e retorna assim que o primeiro
   /// lote estiver gravado no SQLite.
   ///
-  /// A Future conclusao continua executando em segundo plano.
+  /// A conclusão continua em segundo plano.
   Future<ImportacaoPlaylist> iniciarImportacaoProgressiva(
     String endereco, {
     String provedorId = 'padrao',
@@ -101,9 +147,18 @@ class SincronizadorPlaylist {
       tamanhoLote,
     );
 
-    final catalogoId = await _banco.iniciarCatalogo(
-      provedorId: provedorId,
-    );
+    final liberarTrava = await _reservarTrava(provedorId);
+
+    late final int catalogoId;
+
+    try {
+      catalogoId = await _banco.iniciarCatalogo(
+        provedorId: provedorId,
+      );
+    } catch (_) {
+      liberarTrava();
+      rethrow;
+    }
 
     final primeiroLote = Completer<void>();
 
@@ -116,11 +171,15 @@ class SincronizadorPlaylist {
       primeiroLote: primeiroLote,
     );
 
-    // Registra um tratador imediatamente para evitar
-    // erro não tratado enquanto aguardamos o primeiro lote.
+    // Registra os tratadores imediatamente.
+    // A trava só é liberada quando a importação termina.
     conclusao.then<void>(
-      (_) {},
-      onError: (Object erro, StackTrace pilha) {},
+      (_) {
+        liberarTrava();
+      },
+      onError: (Object erro, StackTrace pilha) {
+        liberarTrava();
+      },
     );
 
     try {
@@ -132,6 +191,7 @@ class SincronizadorPlaylist {
       } catch (_) {
         // Preserva o erro original do primeiro lote.
       }
+
       rethrow;
     }
 
@@ -172,6 +232,22 @@ class SincronizadorPlaylist {
     }
   }
 
+  /// Notifica o progresso sem permitir que uma falha
+  /// na interface interrompa a importação.
+  void _notificarProgresso(
+    void Function(int totalSalvo)? callback,
+    int totalSalvo,
+  ) {
+    if (callback == null) return;
+
+    try {
+      callback(totalSalvo);
+    } catch (_) {
+      // Falhas de atualização da interface não invalidam
+      // os dados já gravados no banco.
+    }
+  }
+
   Future<int> _executarImportacao({
     required String endereco,
     required String provedorId,
@@ -198,7 +274,7 @@ class SincronizadorPlaylist {
           totalSalvo += quantidade;
           lote.clear();
 
-          aoSalvar?.call(totalSalvo);
+          _notificarProgresso(aoSalvar, totalSalvo);
 
           if (primeiroLote != null &&
               !primeiroLote.isCompleted) {
@@ -218,7 +294,7 @@ class SincronizadorPlaylist {
         totalSalvo += quantidade;
         lote.clear();
 
-        aoSalvar?.call(totalSalvo);
+        _notificarProgresso(aoSalvar, totalSalvo);
 
         if (primeiroLote != null &&
             !primeiroLote.isCompleted) {
@@ -232,8 +308,8 @@ class SincronizadorPlaylist {
         );
       }
 
-      // O catálogo só é ativado depois que a lista inteira
-      // foi recebida e gravada com sucesso.
+      // Ativa somente depois de receber e gravar
+      // toda a playlist com sucesso.
       await _banco.ativarCatalogo(
         provedorId: provedorId,
         catalogoId: catalogoId,
