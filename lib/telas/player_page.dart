@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -24,9 +23,13 @@ class _PlayerPageState extends State<PlayerPage> {
 
   bool _carregando = true;
   bool _telaCheia = false;
+  bool _alterandoTelaCheia = false;
+
   String? _erro;
 
   int _tentativa = 0;
+
+  double? _posicaoEmEdicao;
 
   static const Color verde = Color(0xFF00E5A0);
 
@@ -34,6 +37,16 @@ class _PlayerPageState extends State<PlayerPage> {
   void initState() {
     super.initState();
     _iniciarPlayer();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.url != widget.url) {
+      _posicaoEmEdicao = null;
+      _iniciarPlayer();
+    }
   }
 
   Future<void> _iniciarPlayer() async {
@@ -52,19 +65,22 @@ class _PlayerPageState extends State<PlayerPage> {
     setState(() {
       _carregando = true;
       _erro = null;
+      _posicaoEmEdicao = null;
     });
 
+    VideoPlayerController? novoController;
+
     try {
-      final uri = Uri.tryParse(widget.url);
+      final uri = Uri.tryParse(widget.url.trim());
 
       if (uri == null ||
           !uri.hasAuthority ||
+          uri.host.isEmpty ||
           (uri.scheme != 'http' && uri.scheme != 'https')) {
         throw Exception('Endereço de vídeo inválido.');
       }
 
-      final novoController =
-          VideoPlayerController.networkUrl(uri);
+      novoController = VideoPlayerController.networkUrl(uri);
 
       _controller = novoController;
       novoController.addListener(_atualizarEstado);
@@ -79,8 +95,16 @@ class _PlayerPageState extends State<PlayerPage> {
 
       setState(() {
         _carregando = false;
+        _erro = null;
       });
     } catch (e) {
+      if (novoController != null &&
+          identical(_controller, novoController)) {
+        novoController.removeListener(_atualizarEstado);
+        _controller = null;
+        unawaited(novoController.dispose());
+      }
+
       if (!mounted || tentativaAtual != _tentativa) return;
 
       setState(() {
@@ -94,16 +118,17 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!mounted) return;
 
     final controller = _controller;
+
     if (controller == null) return;
 
-    if (controller.value.hasError) {
+    final valor = controller.value;
+
+    if (valor.hasError && _erro == null) {
       setState(() {
-        _erro = controller.value.errorDescription ??
+        _erro = valor.errorDescription ??
             'Erro durante a reprodução.';
         _carregando = false;
       });
-    } else {
-      setState(() {});
     }
   }
 
@@ -111,14 +136,23 @@ class _PlayerPageState extends State<PlayerPage> {
     final controller = _controller;
 
     if (controller == null ||
-        !controller.value.isInitialized) {
+        !controller.value.isInitialized ||
+        controller.value.hasError) {
       return;
     }
 
-    if (controller.value.isPlaying) {
-      await controller.pause();
-    } else {
-      await controller.play();
+    try {
+      if (controller.value.isPlaying) {
+        await controller.pause();
+      } else {
+        await controller.play();
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _erro = 'Não foi possível controlar a reprodução.\n$e';
+      });
     }
   }
 
@@ -143,36 +177,71 @@ class _PlayerPageState extends State<PlayerPage> {
             ? valor.duration
             : destino;
 
-    await controller.seekTo(limitado);
+    try {
+      await controller.seekTo(limitado);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _erro = 'Não foi possível alterar a posição do vídeo.';
+      });
+    }
+  }
+
+  Future<void> _definirTelaCheia(bool ativar) async {
+    if (_alterandoTelaCheia || _telaCheia == ativar) return;
+
+    _alterandoTelaCheia = true;
+
+    try {
+      if (ativar) {
+        await SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.immersiveSticky,
+        );
+
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      } else {
+        await SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.edgeToEdge,
+        );
+
+        await SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _telaCheia = ativar;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _erro = 'Não foi possível alterar o modo de tela.';
+      });
+    } finally {
+      _alterandoTelaCheia = false;
+    }
   }
 
   Future<void> _alternarTelaCheia() async {
+    await _definirTelaCheia(!_telaCheia);
+  }
+
+  Future<bool> _aoVoltar() async {
     if (_telaCheia) {
-      await SystemChrome.setEnabledSystemUIMode(
-        SystemUiMode.edgeToEdge,
-      );
-
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    } else {
-      await SystemChrome.setEnabledSystemUIMode(
-        SystemUiMode.immersiveSticky,
-      );
-
-      await SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      await _definirTelaCheia(false);
+      return false;
     }
 
-    if (!mounted) return;
-
-    setState(() {
-      _telaCheia = !_telaCheia;
-    });
+    return true;
   }
 
   String _formatarTempo(Duration tempo) {
@@ -193,126 +262,163 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _construirControles(
     VideoPlayerController controller,
   ) {
-    final valor = controller.value;
-    final duracao = valor.duration;
-    final posicao = valor.position;
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, valor, child) {
+        final duracao = valor.duration;
+        final posicao = valor.position;
 
-    final aoVivo = duracao <= Duration.zero;
+        final aoVivo = duracao <= Duration.zero;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 12,
-      ),
-      color: Colors.black.withValues(alpha: 0.75),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+        final duracaoMs = duracao.inMilliseconds;
+
+        final posicaoAtual = _posicaoEmEdicao ??
+            posicao.inMilliseconds
+                .clamp(0, duracaoMs)
+                .toDouble();
+
+        return Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+          color: Colors.black.withValues(alpha: 0.75),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                tooltip: 'Voltar 10 segundos',
-                onPressed: aoVivo
-                    ? null
-                    : () => _avancar(-10),
-                icon: const Icon(
-                  Icons.replay_10,
-                  color: Colors.white,
-                  size: 32,
-                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Voltar 10 segundos',
+                    onPressed: aoVivo
+                        ? null
+                        : () => _avancar(-10),
+                    icon: const Icon(
+                      Icons.replay_10,
+                      color: Colors.white,
+                      size: 32,
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  IconButton(
+                    tooltip: valor.isPlaying
+                        ? 'Pausar'
+                        : 'Reproduzir',
+                    onPressed: _alternarReproducao,
+                    icon: Icon(
+                      valor.isPlaying
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_fill,
+                      color: verde,
+                      size: 52,
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  IconButton(
+                    tooltip: 'Avançar 10 segundos',
+                    onPressed: aoVivo
+                        ? null
+                        : () => _avancar(10),
+                    icon: const Icon(
+                      Icons.forward_10,
+                      color: Colors.white,
+                      size: 32,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 20),
-              IconButton(
-                tooltip: valor.isPlaying
-                    ? 'Pausar'
-                    : 'Reproduzir',
-                onPressed: _alternarReproducao,
-                icon: Icon(
-                  valor.isPlaying
-                      ? Icons.pause_circle_filled
-                      : Icons.play_circle_fill,
-                  color: verde,
-                  size: 52,
+              if (aoVivo)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'AO VIVO',
+                    style: TextStyle(
+                      color: verde,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                )
+              else ...[
+                Slider(
+                  value: posicaoAtual,
+                  min: 0,
+                  max: duracaoMs.toDouble() > 0
+                      ? duracaoMs.toDouble()
+                      : 1,
+                  activeColor: verde,
+                  inactiveColor: Colors.white24,
+                  onChanged: (novoValor) {
+                    setState(() {
+                      _posicaoEmEdicao = novoValor;
+                    });
+                  },
+                  onChangeEnd: (novoValor) async {
+                    _posicaoEmEdicao = null;
+
+                    try {
+                      await controller.seekTo(
+                        Duration(
+                          milliseconds: novoValor.toInt(),
+                        ),
+                      );
+                    } catch (e) {
+                      if (!mounted) return;
+
+                      setState(() {
+                        _erro =
+                            'Não foi possível alterar a posição do vídeo.';
+                      });
+                    }
+
+                    if (mounted) {
+                      setState(() {});
+                    }
+                  },
                 ),
-              ),
-              const SizedBox(width: 20),
-              IconButton(
-                tooltip: 'Avançar 10 segundos',
-                onPressed: aoVivo
-                    ? null
-                    : () => _avancar(10),
-                icon: const Icon(
-                  Icons.forward_10,
-                  color: Colors.white,
-                  size: 32,
+                Row(
+                  mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _formatarTempo(
+                        Duration(
+                          milliseconds: posicaoAtual.toInt(),
+                        ),
+                      ),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                      ),
+                    ),
+                    Text(
+                      _formatarTempo(duracao),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: _telaCheia
+                      ? 'Sair da tela cheia'
+                      : 'Tela cheia',
+                  onPressed: _alternarTelaCheia,
+                  icon: Icon(
+                    _telaCheia
+                        ? Icons.fullscreen_exit
+                        : Icons.fullscreen,
+                    color: Colors.white,
+                    size: 30,
+                  ),
                 ),
               ),
             ],
           ),
-          if (aoVivo)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'AO VIVO',
-                style: TextStyle(
-                  color: verde,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            )
-          else ...[
-            Slider(
-              value: posicao.inMilliseconds
-                  .clamp(0, duracao.inMilliseconds)
-                  .toDouble(),
-              min: 0,
-              max: duracao.inMilliseconds.toDouble(),
-              activeColor: verde,
-              inactiveColor: Colors.white24,
-              onChanged: (valor) {
-                controller.seekTo(
-                  Duration(milliseconds: valor.toInt()),
-                );
-              },
-            ),
-            Row(
-              mainAxisAlignment:
-                  MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _formatarTempo(posicao),
-                  style: const TextStyle(
-                    color: Colors.white70,
-                  ),
-                ),
-                Text(
-                  _formatarTempo(duracao),
-                  style: const TextStyle(
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              tooltip: _telaCheia
-                  ? 'Sair da tela cheia'
-                  : 'Tela cheia',
-              onPressed: _alternarTelaCheia,
-              icon: Icon(
-                _telaCheia
-                    ? Icons.fullscreen_exit
-                    : Icons.fullscreen,
-                color: Colors.white,
-                size: 30,
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -354,76 +460,81 @@ class _PlayerPageState extends State<PlayerPage> {
     final pronto = controller != null &&
         controller.value.isInitialized;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: _telaCheia
-          ? null
-          : AppBar(
-              backgroundColor: const Color(0xFF090914),
-              foregroundColor: Colors.white,
-              title: Text(
-                widget.titulo,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+    return WillPopScope(
+      onWillPop: _aoVoltar,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        appBar: _telaCheia
+            ? null
+            : AppBar(
+                backgroundColor: const Color(0xFF090914),
+                foregroundColor: Colors.white,
+                title: Text(
+                  widget.titulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-      body: Center(
-        child: _carregando
-            ? const CircularProgressIndicator(
-                color: verde,
-              )
-            : _erro != null
-                ? Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.error_outline,
-                          color: Colors.redAccent,
-                          size: 52,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          _erro!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        ElevatedButton(
-                          onPressed: _iniciarPlayer,
-                          child: const Text(
-                            'Tentar novamente',
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : pronto
-                    ? Column(
-                        mainAxisAlignment:
-                            MainAxisAlignment.center,
+        body: Center(
+          child: _carregando
+              ? const CircularProgressIndicator(
+                  color: verde,
+                )
+              : _erro != null
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Center(
-                              child: AspectRatio(
-                                aspectRatio:
-                                    controller.value.aspectRatio > 0
-                                        ? controller.value.aspectRatio
-                                        : 16 / 9,
-                                child: VideoPlayer(controller),
-                              ),
+                          const Icon(
+                            Icons.error_outline,
+                            color: Colors.redAccent,
+                            size: 52,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _erro!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white70,
                             ),
                           ),
-                          _construirControles(controller),
+                          const SizedBox(height: 20),
+                          ElevatedButton(
+                            onPressed: _iniciarPlayer,
+                            child: const Text(
+                              'Tentar novamente',
+                            ),
+                          ),
                         ],
-                      )
-                    : const Text(
-                        'Não foi possível iniciar o player.',
-                        style: TextStyle(color: Colors.white),
                       ),
+                    )
+                  : pronto
+                      ? Column(
+                          mainAxisAlignment:
+                              MainAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: AspectRatio(
+                                  aspectRatio:
+                                      controller.value.aspectRatio > 0
+                                          ? controller.value.aspectRatio
+                                          : 16 / 9,
+                                  child: VideoPlayer(controller),
+                                ),
+                              ),
+                            ),
+                            _construirControles(controller),
+                          ],
+                        )
+                      : const Text(
+                          'Não foi possível iniciar o player.',
+                          style: TextStyle(
+                            color: Colors.white,
+                          ),
+                        ),
+        ),
       ),
     );
   }
