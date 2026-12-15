@@ -1,3 +1,4 @@
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,13 +8,13 @@ import '../playlist/sincronizador_playlist.dart';
 import 'player_page.dart';
 
 class HomePage extends StatefulWidget {
-  final int catalogoId;
-  final ImportacaoPlaylist importacao;
+  final int? catalogoId;
+  final ImportacaoPlaylist? importacao;
 
   const HomePage({
     super.key,
-    required this.catalogoId,
-    required this.importacao,
+    this.catalogoId,
+    this.importacao,
   });
 
   @override
@@ -30,13 +31,16 @@ class _HomePageState extends State<HomePage> {
 
   bool menuExpandido = true;
   bool importacaoConcluida = false;
+  bool carregandoCatalogo = true;
+
   int paginaDestaque = 0;
-
   int? catalogoAtualId;
-  String? erroImportacao;
 
+  String? erroImportacao;
+  String? erroCatalogo;
+
+  late Future<int?> _catalogoDefinitivo;
   late Future<Map<String, int>> contagens;
-  Future<int?>? _catalogoDefinitivo;
 
   Timer? _timerAtualizacao;
 
@@ -88,31 +92,36 @@ class _HomePageState extends State<HomePage> {
 
     catalogoAtualId = widget.catalogoId;
 
+    importacaoConcluida = widget.importacao == null;
+
     _catalogoDefinitivo = _resolverCatalogoDefinitivo();
 
     contagens = carregarContagens();
 
-    _acompanharImportacao();
+    _inicializarCatalogo();
 
-    _timerAtualizacao = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) {
-        if (!importacaoConcluida && mounted) {
-          atualizarContagens();
-        }
-      },
-    );
+    if (widget.importacao != null) {
+      _timerAtualizacao = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) {
+          if (mounted && !importacaoConcluida) {
+            atualizarContagens();
+          }
+        },
+      );
+
+      _acompanharImportacao();
+    }
   }
 
-  /// Aguarda a importação terminar e identifica o catálogo
-  /// que realmente ficou ativo no banco.
-  ///
-  /// Em caso de falha, retorna o catálogo anterior preservado.
+  /// Recupera o catálogo ativo ou aguarda a importação terminar.
   Future<int?> _resolverCatalogoDefinitivo() async {
-    try {
-      await widget.importacao.conclusao;
-    } catch (_) {
-      // A falha será apresentada por _acompanharImportacao.
+    if (widget.importacao != null) {
+      try {
+        await widget.importacao!.conclusao;
+      } catch (_) {
+        // A falha será tratada em _acompanharImportacao.
+      }
     }
 
     try {
@@ -121,6 +130,37 @@ class _HomePageState extends State<HomePage> {
       );
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<void> _inicializarCatalogo() async {
+    try {
+      final id = await banco.obterCatalogoAtivoId(
+        provedorId: 'padrao',
+      );
+
+      if (!mounted) return;
+
+      // Durante uma importação, o catálogo temporário pode
+      // continuar sendo exibido até a conclusão.
+      if (widget.importacao == null) {
+        setState(() {
+          catalogoAtualId = id;
+          carregandoCatalogo = false;
+          contagens = carregarContagens();
+        });
+      } else {
+        setState(() {
+          carregandoCatalogo = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        carregandoCatalogo = false;
+        erroCatalogo = e.toString();
+      });
     }
   }
 
@@ -169,8 +209,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _acompanharImportacao() async {
+    final importacao = widget.importacao;
+
+    if (importacao == null) return;
+
     try {
-      final total = await widget.importacao.conclusao;
+      final total = await importacao.conclusao;
 
       final idDefinitivo = await _catalogoDefinitivo;
 
@@ -179,6 +223,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         catalogoAtualId = idDefinitivo;
         importacaoConcluida = true;
+        carregandoCatalogo = false;
         erroImportacao = null;
         contagens = carregarContagens();
       });
@@ -194,6 +239,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         catalogoAtualId = idAnterior;
         importacaoConcluida = true;
+        carregandoCatalogo = false;
         erroImportacao = erro.toString();
         contagens = carregarContagens();
       });
@@ -204,7 +250,8 @@ class _HomePageState extends State<HomePage> {
             : 'A importação falhou e não existe um catálogo anterior.',
       );
     } finally {
-      await widget.importacao.dispose();
+      _timerAtualizacao?.cancel();
+      await importacao.dispose();
     }
   }
 
@@ -221,14 +268,25 @@ class _HomePageState extends State<HomePage> {
       (item) => item['nome'] == nome,
     );
 
+    final id = catalogoAtualId;
+
+    if (id == null) {
+      mostrarMensagem(
+        carregandoCatalogo
+            ? 'Aguarde o carregamento do catálogo.'
+            : 'Nenhum catálogo disponível. Importe uma lista primeiro.',
+      );
+      return;
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => CatalogoPage(
           titulo: categoria['nome'] as String,
           tipo: categoria['tipo'] as String,
-          catalogoId: catalogoAtualId ?? widget.catalogoId,
-          catalogoDefinitivo: _catalogoDefinitivo!,
+          catalogoId: id,
+          catalogoDefinitivo: _catalogoDefinitivo,
         ),
       ),
     );
@@ -494,9 +552,15 @@ class _HomePageState extends State<HomePage> {
       mensagem = catalogoAtualId != null
           ? 'A importação falhou. O catálogo anterior está disponível.'
           : 'A importação falhou. Nenhum catálogo está disponível.';
+    } else if (erroCatalogo != null) {
+      mensagem = 'Não foi possível consultar o catálogo.';
     } else if (!importacaoConcluida) {
       mensagem =
           'Importação em andamento: $totalGeral conteúdos já disponíveis.';
+    } else if (carregandoCatalogo) {
+      mensagem = 'Localizando catálogo salvo...';
+    } else if (catalogoAtualId == null) {
+      mensagem = 'Nenhum catálogo salvo. Importe uma lista para começar.';
     } else if (totalGeral == 0) {
       mensagem = 'Nenhum conteúdo encontrado no catálogo.';
     } else {
@@ -513,12 +577,14 @@ class _HomePageState extends State<HomePage> {
       child: Row(
         children: [
           Icon(
-            erroImportacao != null
+            erroImportacao != null || erroCatalogo != null
                 ? Icons.warning_amber_rounded
                 : !importacaoConcluida
                     ? Icons.sync
                     : Icons.video_library_outlined,
-            color: erroImportacao != null ? Colors.orange : verde,
+            color: erroImportacao != null || erroCatalogo != null
+                ? Colors.orange
+                : verde,
             size: 32,
           ),
           const SizedBox(width: 14),
@@ -665,7 +731,10 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _timerAtualizacao?.cancel();
 
-    unawaited(widget.importacao.dispose());
+    if (widget.importacao != null) {
+      unawaited(widget.importacao!.dispose());
+    }
+
     unawaited(banco.fechar());
 
     super.dispose();
@@ -801,8 +870,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
     );
   }
 
-  /// Se a importação falhar, troca o catálogo temporário
-  /// pelo catálogo anterior que continua ativo no banco.
   void _aplicarCatalogoDefinitivo(int? idDefinitivo) {
     if (!mounted || idDefinitivo == catalogoIdAtual) {
       return;
@@ -823,8 +890,26 @@ class _CatalogoPageState extends State<CatalogoPage> {
     }
   }
 
+  /// Cada consulta recebe uma versão.
+  /// Resultados antigos são descartados quando uma nova
+  /// pesquisa ou atualização começa.
   Future<void> carregarItens({bool reiniciar = false}) async {
-    if (carregando) return;
+    if (!mounted) return;
+
+    if (reiniciar) {
+      _versaoConsulta++;
+
+      setState(() {
+        itens.clear();
+        pagina = 0;
+        temMais = true;
+        erro = null;
+      });
+    }
+
+    if (carregando && !reiniciar) return;
+
+    if (!temMais && !reiniciar) return;
 
     final id = catalogoIdAtual;
 
@@ -837,15 +922,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       return;
     }
 
-    if (reiniciar) {
-      itens.clear();
-      pagina = 0;
-      temMais = true;
-    }
-
-    if (!temMais) return;
-
-    final versaoConsulta = ++_versaoConsulta;
+    final versaoConsulta = _versaoConsulta;
 
     setState(() {
       carregando = true;
@@ -885,9 +962,8 @@ class _CatalogoPageState extends State<CatalogoPage> {
   }
 
   void pesquisar() {
-    if (carregando) return;
-
     pesquisa = pesquisaController.text.trim();
+
     carregarItens(reiniciar: true);
   }
 
