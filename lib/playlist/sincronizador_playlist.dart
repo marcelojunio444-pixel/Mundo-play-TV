@@ -47,9 +47,6 @@ class SincronizadorPlaylist {
   static const int tamanhoLotePadrao = 500;
 
   /// Bloqueio compartilhado entre todas as instâncias.
-  ///
-  /// Impede que duas importações do mesmo provedor
-  /// apaguem os catálogos temporários uma da outra.
   static final Map<String, Future<void>> _travasPorProvedor = {};
 
   bool _encerrado = false;
@@ -63,9 +60,6 @@ class SincronizadorPlaylist {
         _bancoProprio = banco == null;
 
   /// Reserva o bloqueio exclusivo de um provedor.
-  ///
-  /// O bloqueio permanece reservado até a função de
-  /// liberação ser chamada.
   Future<Future<void> Function()> _reservarTrava(
     String provedorId,
   ) async {
@@ -81,7 +75,7 @@ class SincronizadorPlaylist {
 
     var liberada = false;
 
-    return () {
+    Future<void> liberar() async {
       if (liberada) return;
 
       liberada = true;
@@ -93,24 +87,19 @@ class SincronizadorPlaylist {
       if (!liberacao.isCompleted) {
         liberacao.complete();
       }
-    };
+    }
+
+    return liberar;
   }
 
   /// Importação tradicional.
-  ///
-  /// Ativa o catálogo somente quando toda a importação
-  /// termina com sucesso.
   Future<int> sincronizar(
     String endereco, {
     String provedorId = 'padrao',
     int tamanhoLote = tamanhoLotePadrao,
     void Function(int totalSalvo)? aoSalvar,
   }) async {
-    _validarParametros(
-      endereco,
-      provedorId,
-      tamanhoLote,
-    );
+    _validarParametros(endereco, provedorId, tamanhoLote);
 
     final liberarTrava = await _reservarTrava(provedorId);
 
@@ -127,25 +116,18 @@ class SincronizadorPlaylist {
         aoSalvar: aoSalvar,
       );
     } finally {
-      liberarTrava();
+      await liberarTrava();
     }
   }
 
-  /// Inicia a importação e retorna assim que o primeiro
-  /// lote estiver gravado no SQLite.
-  ///
-  /// A conclusão continua em segundo plano.
+  /// Inicia a importação e retorna após o primeiro lote gravado.
   Future<ImportacaoPlaylist> iniciarImportacaoProgressiva(
     String endereco, {
     String provedorId = 'padrao',
     int tamanhoLote = tamanhoLotePadrao,
     void Function(int totalSalvo)? aoSalvar,
   }) async {
-    _validarParametros(
-      endereco,
-      provedorId,
-      tamanhoLote,
-    );
+    _validarParametros(endereco, provedorId, tamanhoLote);
 
     final liberarTrava = await _reservarTrava(provedorId);
 
@@ -156,7 +138,7 @@ class SincronizadorPlaylist {
         provedorId: provedorId,
       );
     } catch (_) {
-      liberarTrava();
+      await liberarTrava();
       rethrow;
     }
 
@@ -171,25 +153,23 @@ class SincronizadorPlaylist {
       primeiroLote: primeiroLote,
     );
 
-    // Registra os tratadores imediatamente.
-    // A trava só é liberada quando a importação termina.
+    // Mantém a trava até a importação terminar.
     conclusao.then<void>(
-      (_) {
-        liberarTrava();
+      (_) async {
+        await liberarTrava();
       },
-      onError: (Object erro, StackTrace pilha) {
-        liberarTrava();
+      onError: (Object erro, StackTrace pilha) async {
+        await liberarTrava();
       },
     );
 
     try {
       await primeiroLote.future;
     } catch (_) {
-      // Aguarda a limpeza do catálogo temporário.
       try {
         await conclusao;
       } catch (_) {
-        // Preserva o erro original do primeiro lote.
+        // Preserva o erro original.
       }
 
       rethrow;
@@ -208,32 +188,23 @@ class SincronizadorPlaylist {
     int tamanhoLote,
   ) {
     if (_encerrado) {
-      throw StateError(
-        'O sincronizador já foi encerrado.',
-      );
+      throw StateError('O sincronizador já foi encerrado.');
     }
 
     if (endereco.trim().isEmpty) {
-      throw ArgumentError(
-        'O endereço da playlist é obrigatório.',
-      );
+      throw ArgumentError('O endereço da playlist é obrigatório.');
     }
 
     if (provedorId.trim().isEmpty) {
-      throw ArgumentError(
-        'O identificador do provedor é obrigatório.',
-      );
+      throw ArgumentError('O identificador do provedor é obrigatório.');
     }
 
     if (tamanhoLote <= 0) {
-      throw ArgumentError(
-        'O tamanho do lote deve ser maior que zero.',
-      );
+      throw ArgumentError('O tamanho do lote deve ser maior que zero.');
     }
   }
 
-  /// Notifica o progresso sem permitir que uma falha
-  /// na interface interrompa a importação.
+  /// Erros de interface não devem interromper a importação.
   void _notificarProgresso(
     void Function(int totalSalvo)? callback,
     int totalSalvo,
@@ -243,8 +214,7 @@ class SincronizadorPlaylist {
     try {
       callback(totalSalvo);
     } catch (_) {
-      // Falhas de atualização da interface não invalidam
-      // os dados já gravados no banco.
+      // Preserva a importação mesmo se a interface falhar.
     }
   }
 
@@ -276,8 +246,7 @@ class SincronizadorPlaylist {
 
           _notificarProgresso(aoSalvar, totalSalvo);
 
-          if (primeiroLote != null &&
-              !primeiroLote.isCompleted) {
+          if (primeiroLote != null && !primeiroLote.isCompleted) {
             primeiroLote.complete();
           }
         }
@@ -296,20 +265,15 @@ class SincronizadorPlaylist {
 
         _notificarProgresso(aoSalvar, totalSalvo);
 
-        if (primeiroLote != null &&
-            !primeiroLote.isCompleted) {
+        if (primeiroLote != null && !primeiroLote.isCompleted) {
           primeiroLote.complete();
         }
       }
 
       if (totalSalvo == 0) {
-        throw StateError(
-          'A playlist não possui conteúdos válidos.',
-        );
+        throw StateError('A playlist não possui conteúdos válidos.');
       }
 
-      // Ativa somente depois de receber e gravar
-      // toda a playlist com sucesso.
       await _banco.ativarCatalogo(
         provedorId: provedorId,
         catalogoId: catalogoId,
@@ -317,8 +281,7 @@ class SincronizadorPlaylist {
 
       return totalSalvo;
     } catch (erro, pilha) {
-      if (primeiroLote != null &&
-          !primeiroLote.isCompleted) {
+      if (primeiroLote != null && !primeiroLote.isCompleted) {
         primeiroLote.completeError(erro, pilha);
       }
 
