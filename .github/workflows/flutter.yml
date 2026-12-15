@@ -19,6 +19,17 @@ jobs:
       - name: Baixar código do repositório
         uses: actions/checkout@v4
 
+      - name: Identificar versão e commit
+        run: |
+          echo "Diretório atual:"
+          pwd
+
+          echo "Commit utilizado:"
+          git rev-parse HEAD
+
+          echo "Arquivos na raiz:"
+          ls -la
+
       - name: Preparar Java
         uses: actions/setup-java@v4
         with:
@@ -31,8 +42,32 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Verificar versão do Flutter
+        run: |
+          flutter --version
+          dart --version
+
       - name: Gerar estrutura Android
         run: flutter create . --platforms=android --org com.mundoplaytv
+
+      - name: Diagnosticar pubspec
+        run: |
+          echo "Verificando pubspec.yaml..."
+
+          if [ ! -f pubspec.yaml ]; then
+            echo "ERRO: pubspec.yaml não encontrado na raiz."
+            exit 1
+          fi
+
+          echo "Dependências declaradas:"
+          grep -n -A 12 '^dependencies:' pubspec.yaml
+
+          if ! grep -q 'flutter_secure_storage:' pubspec.yaml; then
+            echo "ERRO: flutter_secure_storage não está declarado."
+            exit 1
+          fi
+
+          echo "Dependência encontrada no pubspec.yaml."
 
       - name: Garantir permissão de Internet
         run: |
@@ -63,6 +98,19 @@ jobs:
 
       - name: Instalar dependências
         run: flutter pub get
+
+      - name: Confirmar instalação do Secure Storage
+        run: |
+          echo "Verificando dependências resolvidas..."
+
+          dart pub deps --style=compact
+
+          if ! dart pub deps --style=compact | grep -F 'flutter_secure_storage'; then
+            echo "ERRO: flutter_secure_storage não foi resolvido."
+            exit 1
+          fi
+
+          echo "flutter_secure_storage instalado corretamente."
 
       - name: Formatar código Dart
         run: dart format lib test
