@@ -156,6 +156,7 @@ class CarregadorPlaylist {
       String? linhaExtinf;
 
       int totalProcessado = 0;
+      int registrosIgnorados = 0;
       int numeroLinha = 0;
 
       await for (final linhaOriginal in linhas) {
@@ -186,11 +187,11 @@ class CarregadorPlaylist {
         }
 
         if (linha.startsWith('#EXTINF:')) {
+          // Um EXTINF anterior sem URL representa apenas
+          // um registro incompleto. Não deve interromper
+          // a leitura dos milhares de registros seguintes.
           if (linhaExtinf != null) {
-            throw ErroCarregamentoPlaylist(
-              'Registro incompleto: um EXTINF não possui URL '
-              'antes da próxima entrada (linha $numeroLinha).',
-            );
+            registrosIgnorados++;
           }
 
           linhaExtinf = linha;
@@ -206,19 +207,20 @@ class CarregadorPlaylist {
           continue;
         }
 
-        final resultado = _analisador.analisar(
-          '$linhaExtinf\n$linha',
-        );
+        final extinfAtual = linhaExtinf;
 
+        // Limpa o registro pendente antes de analisá-lo.
+        // Assim, um registro inválido não contamina o próximo.
         linhaExtinf = null;
+
+        final resultado = _analisador.analisar(
+          '$extinfAtual\n$linha',
+        );
 
         if (resultado.linhasInvalidas > 0 ||
             resultado.total != 1) {
-          throw ErroCarregamentoPlaylist(
-            'Registro M3U inválido ou incompatível com o '
-            'analisador (linha $numeroLinha). '
-            'Verifique os atributos, o nome e a URL do conteúdo.',
-          );
+          registrosIgnorados++;
+          continue;
         }
 
         final itens = <ItemPlaylist>[
@@ -229,10 +231,8 @@ class CarregadorPlaylist {
         ];
 
         if (itens.length != 1) {
-          throw ErroCarregamentoPlaylist(
-            'O registro da linha $numeroLinha não gerou '
-            'exatamente um conteúdo válido.',
-          );
+          registrosIgnorados++;
+          continue;
         }
 
         totalProcessado++;
@@ -240,18 +240,18 @@ class CarregadorPlaylist {
         yield itens.single;
       }
 
+      // Um último EXTINF sem URL também é descartado
+      // sem invalidar os registros que já foram recebidos.
       if (linhaExtinf != null) {
-        throw ErroCarregamentoPlaylist(
-          'Playlist incompleta: o último EXTINF não possui '
-          'endereço (linha $numeroLinha).',
-        );
+        registrosIgnorados++;
       }
 
       if (totalProcessado == 0) {
-        throw const ErroCarregamentoPlaylist(
+        throw ErroCarregamentoPlaylist(
           'A resposta do servidor não contém registros M3U '
-          'válidos. Verifique se o endereço retorna uma '
-          'playlist e não uma página de autenticação ou erro.',
+          'válidos. Foram encontrados $registrosIgnorados '
+          'registros incompletos ou inválidos. Verifique '
+          'o endereço, a autenticação e o formato da playlist.',
         );
       }
     } on ErroCarregamentoPlaylist {
