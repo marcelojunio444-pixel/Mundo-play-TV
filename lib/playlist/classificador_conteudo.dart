@@ -1,4 +1,3 @@
-
 enum CategoriaClassificada {
   canal,
   filme,
@@ -47,6 +46,13 @@ class ClassificadorConteudo {
       'radio',
       'radios',
       'web tv',
+      'canais abertos',
+      'canais fechados',
+      'canais brasileiros',
+      'canais internacionais',
+      'canais esportivos',
+      'canais de noticias',
+      'noticias ao vivo',
     ],
     CategoriaClassificada.filme: [
       'filme',
@@ -63,6 +69,13 @@ class ClassificadorConteudo {
       'recent movies',
       'filmes recentes',
       'filmes novos',
+      'filmes dublados',
+      'filmes legendados',
+      'filmes nacionais',
+      'filmes internacionais',
+      'filmes 4k',
+      'filmes hd',
+      'filmes completos',
     ],
     CategoriaClassificada.serie: [
       'serie',
@@ -76,6 +89,10 @@ class ClassificadorConteudo {
       'series tv',
       'series completas',
       'series novas',
+      'series dubladas',
+      'series legendadas',
+      'series hd',
+      'series 4k',
     ],
   };
 
@@ -94,6 +111,7 @@ class ClassificadorConteudo {
     'show': CategoriaClassificada.serie,
     'shows': CategoriaClassificada.serie,
     'tv show': CategoriaClassificada.serie,
+    'tv shows': CategoriaClassificada.serie,
     'episode': CategoriaClassificada.serie,
     'episodes': CategoriaClassificada.serie,
     'live': CategoriaClassificada.canal,
@@ -106,9 +124,61 @@ class ClassificadorConteudo {
     'radio': CategoriaClassificada.canal,
   };
 
+  static const List<String> _chavesCategoria = [
+    'content type',
+    'content category',
+    'category',
+    'type',
+    'stream type',
+    'stream category',
+    'media type',
+    'tipo de conteudo',
+    'tipo',
+  ];
+
+  static const List<String> _chavesUrl = [
+    'type',
+    'category',
+    'content type',
+    'content category',
+    'content type',
+    'content_type',
+    'stream type',
+    'stream_type',
+    'media type',
+    'media_type',
+  ];
+
+  static const List<String> _caminhosFilme = [
+    'movie',
+    'movies',
+    'film',
+    'films',
+    'vod',
+  ];
+
+  static const List<String> _caminhosSerie = [
+    'series',
+    'serie',
+    'shows',
+    'show',
+    'episode',
+    'episodes',
+  ];
+
+  static const List<String> _caminhosCanal = [
+    'live',
+    'channel',
+    'channels',
+  ];
+
   static final List<RegExp> _padroesEpisodio = [
     RegExp(
       r'\bS(\d{1,2})\s*E(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\bT(\d{1,2})\s*E(\d{1,3})\b',
       caseSensitive: false,
     ),
     RegExp(
@@ -123,6 +193,11 @@ class ClassificadorConteudo {
     RegExp(
       r'\b(\d{1,2})[ªa]?\s*temporada'
       r'\s*(?:episodio|ep)\s*(\d{1,3})\b',
+      caseSensitive: false,
+    ),
+    RegExp(
+      r'\b(?:temporada|season|temp)\s*(\d{1,2})'
+      r'\s*[-_. ]+\s*(?:ep|episodio|episode)\s*(\d{1,3})\b',
       caseSensitive: false,
     ),
   ];
@@ -144,21 +219,23 @@ class ClassificadorConteudo {
       CategoriaClassificada.serie: 0,
     };
 
+    void adicionarEvidencia(String evidencia) {
+      if (!evidencias.contains(evidencia)) {
+        evidencias.add(evidencia);
+      }
+    }
+
     void adicionarPontos(
       CategoriaClassificada categoria,
       int valor,
       String evidencia,
     ) {
       pontos[categoria] = pontos[categoria]! + valor;
-
-      if (!evidencias.contains(evidencia)) {
-        evidencias.add(evidencia);
-      }
+      adicionarEvidencia(evidencia);
     }
 
     final nomeNormalizado = normalizar(nome);
     final grupoNormalizado = normalizar(grupo);
-
     final uri = Uri.tryParse(url.trim());
 
     if (nomeNormalizado.isEmpty) {
@@ -203,7 +280,7 @@ class ClassificadorConteudo {
       }
     }
 
-    // 2. Analisa os atributos e metadados.
+    // 2. Analisa atributos e metadados.
     final atributosNormalizados = <String, String>{};
 
     for (final entrada in atributos.entries) {
@@ -211,20 +288,8 @@ class ClassificadorConteudo {
           normalizar(entrada.value);
     }
 
-    const chavesCategoria = [
-      'content type',
-      'content category',
-      'category',
-      'type',
-      'stream type',
-      'stream category',
-      'media type',
-      'tipo de conteudo',
-      'tipo',
-    ];
-
-    for (final chave in chavesCategoria) {
-      final valor = atributosNormalizados[chave];
+    for (final chave in _chavesCategoria) {
+      final valor = atributosNormalizados[normalizar(chave)];
 
       if (valor == null || valor.isEmpty) {
         continue;
@@ -247,23 +312,35 @@ class ClassificadorConteudo {
     int? episodio;
 
     for (final padrao in _padroesEpisodio) {
-      final resultado = padrao.firstMatch(nome);
+      final resultado = padrao.firstMatch(nomeNormalizado);
 
       if (resultado == null) {
         continue;
       }
 
-      temporada = int.tryParse(resultado.group(1) ?? '');
-      episodio = int.tryParse(resultado.group(2) ?? '');
+      final temporadaEncontrada =
+          int.tryParse(resultado.group(1) ?? '');
 
-      if (temporada != null && episodio != null) {
-        adicionarPontos(
-          CategoriaClassificada.serie,
-          9,
-          'Nome contém identificação de temporada e episódio.',
-        );
-        break;
+      final episodioEncontrado =
+          int.tryParse(resultado.group(2) ?? '');
+
+      if (temporadaEncontrada == null ||
+          episodioEncontrado == null ||
+          temporadaEncontrada < 1 ||
+          episodioEncontrado < 1) {
+        continue;
       }
+
+      temporada = temporadaEncontrada;
+      episodio = episodioEncontrado;
+
+      adicionarPontos(
+        CategoriaClassificada.serie,
+        9,
+        'Nome contém identificação de temporada e episódio.',
+      );
+
+      break;
     }
 
     // 4. Analisa os caminhos da URL.
@@ -272,31 +349,7 @@ class ClassificadorConteudo {
         .where((segmento) => segmento.isNotEmpty)
         .toList();
 
-    const caminhosFilme = [
-      'movie',
-      'movies',
-      'film',
-      'films',
-      'vod',
-    ];
-
-    const caminhosSerie = [
-      'series',
-      'serie',
-      'shows',
-      'show',
-      'episode',
-      'episodes',
-    ];
-
-    const caminhosCanal = [
-      'live',
-      'channel',
-      'channels',
-      'tv',
-    ];
-
-    if (segmentos.any(caminhosFilme.contains)) {
+    if (segmentos.any(_caminhosFilme.contains)) {
       adicionarPontos(
         CategoriaClassificada.filme,
         7,
@@ -304,7 +357,7 @@ class ClassificadorConteudo {
       );
     }
 
-    if (segmentos.any(caminhosSerie.contains)) {
+    if (segmentos.any(_caminhosSerie.contains)) {
       adicionarPontos(
         CategoriaClassificada.serie,
         7,
@@ -312,7 +365,7 @@ class ClassificadorConteudo {
       );
     }
 
-    if (segmentos.any(caminhosCanal.contains)) {
+    if (segmentos.any(_caminhosCanal.contains)) {
       adicionarPontos(
         CategoriaClassificada.canal,
         7,
@@ -323,15 +376,7 @@ class ClassificadorConteudo {
     // 5. Analisa parâmetros da URL.
     final parametros = uri.queryParameters;
 
-    const chavesUrl = [
-      'type',
-      'category',
-      'content_type',
-      'stream_type',
-      'media_type',
-    ];
-
-    for (final chave in chavesUrl) {
+    for (final chave in _chavesUrl) {
       String? valor;
 
       for (final entrada in parametros.entries) {
@@ -358,7 +403,7 @@ class ClassificadorConteudo {
     }
 
     // 6. Identificadores de programação.
-    // São indícios fracos, nunca prova isolada de canal.
+    // Não são suficientes para classificar um canal sozinhos.
     if (tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
@@ -379,25 +424,25 @@ class ClassificadorConteudo {
     final caminho = uri.path.toLowerCase();
 
     if (RegExp(r'\.(mp4|mkv|avi|mov|m4v)$').hasMatch(caminho)) {
-      evidencias.add(
+      adicionarEvidencia(
         'URL termina com extensão de arquivo de vídeo.',
       );
     }
 
     if (RegExp(r'\.(ts|m3u8)$').hasMatch(caminho)) {
-      evidencias.add(
+      adicionarEvidencia(
         'URL utiliza formato comum em transmissões de mídia.',
       );
     }
 
-    // 8. O ano isolado não comprova que seja um filme.
-    if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(nome)) {
-      evidencias.add(
+    // 8. Ano isolado não comprova que seja um filme.
+    if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(nomeNormalizado)) {
+      adicionarEvidencia(
         'Nome contém possível ano de lançamento.',
       );
     }
 
-    // 9. Ordena as categorias pela pontuação.
+    // 9. Analisa o resultado das evidências.
     final ordenadas = pontos.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
@@ -438,7 +483,7 @@ class ClassificadorConteudo {
       );
     }
 
-    // 10. Calcula a confiança.
+    // 10. Calcula o indicador interno de confiança.
     final confianca = primeira.value /
         (primeira.value + segunda.value + 1);
 
@@ -479,7 +524,8 @@ class ClassificadorConteudo {
       return true;
     }
 
-    // TV isolado só corresponde quando é o grupo inteiro.
+    // "TV" isolado não deve corresponder a qualquer grupo
+    // que contenha essas duas letras.
     if (conhecido == 'tv') {
       return false;
     }
