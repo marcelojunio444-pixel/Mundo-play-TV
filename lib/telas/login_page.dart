@@ -49,10 +49,9 @@ class _LoginPageState extends State<LoginPage> {
     _inicializarAplicativo();
   }
 
-  /// Primeiro procura um catálogo ativo.
-  /// Se encontrar, abre a Home sem importar novamente.
-  /// Caso contrário, recupera os dados de acesso salvos.
   Future<void> _inicializarAplicativo() async {
+    bool navegouParaHome = false;
+
     try {
       final catalogoId = await banco.obterCatalogoAtivoId(
         provedorId: 'padrao',
@@ -61,7 +60,9 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
 
       if (catalogoId != null) {
-        Navigator.pushReplacement(
+        navegouParaHome = true;
+
+        await Navigator.pushReplacement(
           context,
           MaterialPageRoute(
             builder: (_) => HomePage(
@@ -81,7 +82,7 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && !navegouParaHome) {
         setState(() {
           processando = false;
           inicializando = false;
@@ -125,14 +126,14 @@ class _LoginPageState extends State<LoginPage> {
         salvarDados = modo != null;
       });
     } catch (erro) {
-      mostrarMensagem(
-        'Não foi possível recuperar os dados salvos.',
-      );
+      if (mounted) {
+        mostrarMensagem(
+          'Não foi possível recuperar os dados salvos: $erro',
+        );
+      }
     }
   }
 
-  /// Salva somente os dados necessários para a conexão.
-  /// Quando a opção está desmarcada, remove os dados anteriores.
   Future<void> _persistirDadosAcesso() async {
     if (!salvarDados) {
       await _apagarDadosAcesso();
@@ -180,7 +181,9 @@ class _LoginPageState extends State<LoginPage> {
       final endereco = m3uController.text.trim();
 
       if (endereco.isEmpty) {
-        mostrarMensagem('Informe o endereço da sua lista M3U.');
+        mostrarMensagem(
+          'Informe o endereço da sua lista M3U.',
+        );
         return;
       }
 
@@ -202,7 +205,9 @@ class _LoginPageState extends State<LoginPage> {
     if (servidorController.text.trim().isEmpty ||
         usuarioController.text.trim().isEmpty ||
         senhaController.text.isEmpty) {
-      mostrarMensagem('Preencha servidor, usuário e senha.');
+      mostrarMensagem(
+        'Preencha servidor, usuário e senha.',
+      );
       return;
     }
 
@@ -213,13 +218,17 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await _persistirDadosAcesso();
 
+      if (!mounted) return;
+
       mostrarMensagem(
         'Dados armazenados. A autenticação por usuário e senha ainda será integrada.',
       );
     } catch (erro) {
-      mostrarMensagem(
-        'Não foi possível salvar os dados de acesso: $erro',
-      );
+      if (mounted) {
+        mostrarMensagem(
+          'Não foi possível salvar os dados de acesso: $erro',
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -286,7 +295,9 @@ class _LoginPageState extends State<LoginPage> {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(mensagem)),
+      SnackBar(
+        content: Text(mensagem),
+      ),
     );
   }
 
@@ -312,12 +323,16 @@ class _LoginPageState extends State<LoginPage> {
           obscureText: senha && !mostrarSenha,
           keyboardType: teclado,
           enabled: !processando,
-          style: const TextStyle(color: Colors.white),
+          style: const TextStyle(
+            color: Colors.white,
+          ),
           decoration: InputDecoration(
             filled: true,
             fillColor: fundo,
             hintText: 'Digite $titulo',
-            hintStyle: const TextStyle(color: Colors.white30),
+            hintStyle: const TextStyle(
+              color: Colors.white30,
+            ),
             suffixIcon: senha
                 ? IconButton(
                     icon: Icon(
@@ -345,12 +360,16 @@ class _LoginPageState extends State<LoginPage> {
 
   Widget painelLogin() {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 440),
+      constraints: const BoxConstraints(
+        maxWidth: 440,
+      ),
       padding: const EdgeInsets.all(26),
       decoration: BoxDecoration(
         color: painel,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(
+          color: Colors.white12,
+        ),
         boxShadow: [
           BoxShadow(
             color: roxo.withValues(alpha: 0.12),
@@ -382,7 +401,10 @@ class _LoginPageState extends State<LoginPage> {
           const Text(
             'Entre com os dados fornecidos pelo seu provedor',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white54, fontSize: 12),
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 28),
           Row(
@@ -444,7 +466,10 @@ class _LoginPageState extends State<LoginPage> {
             activeColor: verde,
             title: const Text(
               'Salvar dados de acesso',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 13,
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -507,7 +532,9 @@ class _LoginPageState extends State<LoginPage> {
     return GestureDetector(
       onTap: processando ? null : aoTocar,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13),
+        padding: const EdgeInsets.symmetric(
+          vertical: 13,
+        ),
         decoration: BoxDecoration(
           color: selecionado
               ? roxo.withValues(alpha: 0.25)
@@ -549,7 +576,9 @@ class _LoginPageState extends State<LoginPage> {
       body: SafeArea(
         child: Center(
           child: inicializando
-              ? const CircularProgressIndicator(color: verde)
+              ? const CircularProgressIndicator(
+                  color: verde,
+                )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: painelLogin(),
