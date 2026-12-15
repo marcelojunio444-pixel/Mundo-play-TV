@@ -2,7 +2,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../banco_dados.dart';
 import '../playlist/sincronizador_playlist.dart';
 import 'home_page.dart';
 
@@ -19,6 +21,17 @@ class _LoginPageState extends State<LoginPage> {
   static const Color roxo = Color(0xFF793BFF);
   static const Color verde = Color(0xFF00E5A0);
 
+  static const FlutterSecureStorage armazenamentoSeguro =
+      FlutterSecureStorage();
+
+  static const String chaveModo = 'mundo_play_modo';
+  static const String chaveServidor = 'mundo_play_servidor';
+  static const String chaveUsuario = 'mundo_play_usuario';
+  static const String chaveSenha = 'mundo_play_senha';
+  static const String chaveM3U = 'mundo_play_m3u';
+
+  final BancoDados banco = BancoDados();
+
   final servidorController = TextEditingController();
   final usuarioController = TextEditingController();
   final senhaController = TextEditingController();
@@ -27,15 +40,137 @@ class _LoginPageState extends State<LoginPage> {
   bool usarM3U = false;
   bool mostrarSenha = false;
   bool salvarDados = false;
-  bool processando = false;
+  bool processando = true;
+  bool inicializando = true;
 
   @override
-  void dispose() {
-    servidorController.dispose();
-    usuarioController.dispose();
-    senhaController.dispose();
-    m3uController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _inicializarAplicativo();
+  }
+
+  /// Primeiro procura um catálogo ativo.
+  /// Se encontrar, abre a Home sem importar novamente.
+  /// Caso contrário, recupera os dados de acesso salvos.
+  Future<void> _inicializarAplicativo() async {
+    try {
+      final catalogoId = await banco.obterCatalogoAtivoId(
+        provedorId: 'padrao',
+      );
+
+      if (!mounted) return;
+
+      if (catalogoId != null) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => HomePage(
+              catalogoId: catalogoId,
+            ),
+          ),
+        );
+
+        return;
+      }
+
+      await _restaurarDadosAcesso();
+    } catch (erro) {
+      if (mounted) {
+        mostrarMensagem(
+          'Erro ao recuperar o catálogo: $erro',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          processando = false;
+          inicializando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _restaurarDadosAcesso() async {
+    try {
+      final modo = await armazenamentoSeguro.read(
+        key: chaveModo,
+      );
+
+      final servidor = await armazenamentoSeguro.read(
+        key: chaveServidor,
+      );
+
+      final usuario = await armazenamentoSeguro.read(
+        key: chaveUsuario,
+      );
+
+      final senha = await armazenamentoSeguro.read(
+        key: chaveSenha,
+      );
+
+      final m3u = await armazenamentoSeguro.read(
+        key: chaveM3U,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        usarM3U = modo == 'm3u';
+
+        servidorController.text = servidor ?? '';
+        usuarioController.text = usuario ?? '';
+        senhaController.text = senha ?? '';
+        m3uController.text = m3u ?? '';
+
+        salvarDados = modo != null;
+      });
+    } catch (erro) {
+      mostrarMensagem(
+        'Não foi possível recuperar os dados salvos.',
+      );
+    }
+  }
+
+  /// Salva somente os dados necessários para a conexão.
+  /// Quando a opção está desmarcada, remove os dados anteriores.
+  Future<void> _persistirDadosAcesso() async {
+    if (!salvarDados) {
+      await _apagarDadosAcesso();
+      return;
+    }
+
+    await armazenamentoSeguro.write(
+      key: chaveModo,
+      value: usarM3U ? 'm3u' : 'usuario',
+    );
+
+    await armazenamentoSeguro.write(
+      key: chaveServidor,
+      value: usarM3U ? '' : servidorController.text.trim(),
+    );
+
+    await armazenamentoSeguro.write(
+      key: chaveUsuario,
+      value: usarM3U ? '' : usuarioController.text.trim(),
+    );
+
+    await armazenamentoSeguro.write(
+      key: chaveSenha,
+      value: usarM3U ? '' : senhaController.text,
+    );
+
+    await armazenamentoSeguro.write(
+      key: chaveM3U,
+      value: usarM3U ? m3uController.text.trim() : '',
+    );
+  }
+
+  Future<void> _apagarDadosAcesso() async {
+    await armazenamentoSeguro.delete(key: chaveModo);
+    await armazenamentoSeguro.delete(key: chaveServidor);
+    await armazenamentoSeguro.delete(key: chaveUsuario);
+    await armazenamentoSeguro.delete(key: chaveSenha);
+    await armazenamentoSeguro.delete(key: chaveM3U);
   }
 
   Future<void> entrar() async {
@@ -71,9 +206,27 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    mostrarMensagem(
-      'A autenticação por usuário e senha será integrada em outra etapa.',
-    );
+    setState(() {
+      processando = true;
+    });
+
+    try {
+      await _persistirDadosAcesso();
+
+      mostrarMensagem(
+        'Dados armazenados. A autenticação por usuário e senha ainda será integrada.',
+      );
+    } catch (erro) {
+      mostrarMensagem(
+        'Não foi possível salvar os dados de acesso: $erro',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          processando = false;
+        });
+      }
+    }
   }
 
   Future<void> importarM3U(String endereco) async {
@@ -86,8 +239,8 @@ class _LoginPageState extends State<LoginPage> {
     ImportacaoPlaylist? importacao;
 
     try {
-      // Aguarda somente o primeiro lote ser gravado.
-      // A importação completa continua em segundo plano.
+      await _persistirDadosAcesso();
+
       importacao =
           await sincronizador.iniciarImportacaoProgressiva(
         endereco,
@@ -95,16 +248,12 @@ class _LoginPageState extends State<LoginPage> {
       );
 
       if (!mounted) {
-        // A Home não poderá assumir a importação.
-        // O dispose aguarda a conclusão antes de fechar os recursos.
         unawaited(importacao.dispose());
         return;
       }
 
       final idCatalogo = importacao.catalogoId;
 
-      // A partir daqui, a Home assume a responsabilidade
-      // de acompanhar e liberar a importação.
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
@@ -124,7 +273,7 @@ class _LoginPageState extends State<LoginPage> {
       if (!mounted) return;
 
       mostrarMensagem(
-        'Não foi possível iniciar a importação: ${erro.toString()}',
+        'Não foi possível iniciar a importação: $erro',
       );
 
       setState(() {
@@ -382,15 +531,29 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
+  void dispose() {
+    servidorController.dispose();
+    usuarioController.dispose();
+    senhaController.dispose();
+    m3uController.dispose();
+
+    unawaited(banco.fechar());
+
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: fundo,
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: painelLogin(),
-          ),
+          child: inicializando
+              ? const CircularProgressIndicator(color: verde)
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: painelLogin(),
+                ),
         ),
       ),
     );
