@@ -38,6 +38,7 @@ class _HomePageState extends State<HomePage> {
 
   String? erroImportacao;
   String? erroCatalogo;
+  String? erroConsultaCatalogo;
 
   late Future<int?> _catalogoDefinitivo;
   late Future<Map<String, int>> contagens;
@@ -90,7 +91,8 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
 
-    catalogoAtualId = widget.catalogoId;
+    catalogoAtualId =
+        widget.catalogoId ?? widget.importacao?.catalogoId;
 
     importacaoConcluida = widget.importacao == null;
 
@@ -114,21 +116,26 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Recupera o catálogo ativo ou aguarda a importação terminar.
+  /// Aguarda a importação e consulta o catálogo ativo.
+  /// Uma falha no SQLite é registrada separadamente.
   Future<int?> _resolverCatalogoDefinitivo() async {
     if (widget.importacao != null) {
       try {
         await widget.importacao!.conclusao;
       } catch (_) {
-        // A falha será tratada em _acompanharImportacao.
+        // A falha original será tratada em _acompanharImportacao.
       }
     }
 
     try {
-      return await banco.obterCatalogoAtivoId(
+      final id = await banco.obterCatalogoAtivoId(
         provedorId: 'padrao',
       );
-    } catch (_) {
+
+      erroConsultaCatalogo = null;
+      return id;
+    } catch (e) {
+      erroConsultaCatalogo = '${e.runtimeType}: $e';
       return null;
     }
   }
@@ -141,8 +148,6 @@ class _HomePageState extends State<HomePage> {
 
       if (!mounted) return;
 
-      // Durante uma importação, o catálogo temporário pode
-      // continuar sendo exibido até a conclusão.
       if (widget.importacao == null) {
         setState(() {
           catalogoAtualId = id;
@@ -159,7 +164,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         carregandoCatalogo = false;
-        erroCatalogo = e.toString();
+        erroCatalogo = '${e.runtimeType}: $e';
       });
     }
   }
@@ -225,6 +230,7 @@ class _HomePageState extends State<HomePage> {
         importacaoConcluida = true;
         carregandoCatalogo = false;
         erroImportacao = null;
+        erroCatalogo = null;
         contagens = carregarContagens();
       });
 
@@ -240,14 +246,14 @@ class _HomePageState extends State<HomePage> {
         catalogoAtualId = idAnterior;
         importacaoConcluida = true;
         carregandoCatalogo = false;
-        erroImportacao = erro.toString();
+        erroImportacao = '${erro.runtimeType}: $erro';
         contagens = carregarContagens();
       });
 
       mostrarMensagem(
         idAnterior != null
             ? 'A importação falhou. O catálogo anterior foi recuperado.'
-            : 'A importação falhou e não existe um catálogo anterior.',
+            : 'A importação falhou. Consulte os detalhes na tela.',
       );
     } finally {
       _timerAtualizacao?.cancel();
@@ -568,6 +574,11 @@ class _HomePageState extends State<HomePage> {
           'Seu catálogo possui $totalGeral conteúdos importados.';
     }
 
+    final existeErro =
+        erroImportacao != null ||
+        erroCatalogo != null ||
+        erroConsultaCatalogo != null;
+
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -575,26 +586,87 @@ class _HomePageState extends State<HomePage> {
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            erroImportacao != null || erroCatalogo != null
+            existeErro
                 ? Icons.warning_amber_rounded
                 : !importacaoConcluida
                     ? Icons.sync
                     : Icons.video_library_outlined,
-            color: erroImportacao != null || erroCatalogo != null
-                ? Colors.orange
-                : verde,
+            color: existeErro ? Colors.orange : verde,
             size: 32,
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              mensagem,
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 13,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  mensagem,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                  ),
+                ),
+                if (erroImportacao != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'ERRO ORIGINAL DA IMPORTAÇÃO:',
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  SelectableText(
+                    erroImportacao!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (erroConsultaCatalogo != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'ERRO AO CONSULTAR O CATÁLOGO NO SQLITE:',
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  SelectableText(
+                    erroConsultaCatalogo!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                if (erroCatalogo != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'ERRO AO INICIALIZAR O CATÁLOGO:',
+                    style: TextStyle(
+                      color: Colors.orange,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  SelectableText(
+                    erroCatalogo!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           IconButton(
