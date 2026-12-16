@@ -26,16 +26,24 @@ class ResultadoAuditoriaBruta {
   });
 }
 
-/// Lê uma M3U sem utilizar o classificador e sem acessar o SQLite.
+/// Lê uma playlist sem utilizar o classificador e sem acessar o SQLite.
 ///
 /// Os registros são gravados progressivamente em JSONL.
-/// O resumo é atualizado periodicamente e também quando
-/// ocorre uma interrupção.
+/// O resumo é atualizado periodicamente e ao final da auditoria.
 class AuditorBrutoPlaylist {
   static const Duration tempoLimitePadrao =
       Duration(seconds: 45);
 
   static const int intervaloGravacao = 100;
+
+  static const Set<String> _esquemasPermitidos = {
+    'http',
+    'https',
+    'rtmp',
+    'rtsp',
+    'udp',
+    'rtp',
+  };
 
   final http.Client _cliente;
   final bool _clienteProprio;
@@ -61,9 +69,7 @@ class AuditorBrutoPlaylist {
     required Directory diretorio,
   }) async {
     if (_encerrado) {
-      throw StateError(
-        'O auditor já foi encerrado.',
-      );
+      throw StateError('O auditor já foi encerrado.');
     }
 
     if (_auditando) {
@@ -71,8 +77,6 @@ class AuditorBrutoPlaylist {
         'Já existe uma auditoria em andamento.',
       );
     }
-
-    _auditando = true;
 
     final url = endereco.trim();
     final uri = Uri.tryParse(url);
@@ -82,17 +86,16 @@ class AuditorBrutoPlaylist {
         !uri.hasAuthority ||
         uri.host.isEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
-      _auditando = false;
-
       throw ArgumentError(
-        'Informe uma URL HTTP ou HTTPS válida.',
+        'Informe uma URL HTTP ou HTTPS válida para a playlist.',
       );
     }
 
-    IOSink? gravador;
+    _auditando = true;
 
-    late File arquivoRegistros;
-    late File arquivoResumo;
+    File? arquivoRegistros;
+    File? arquivoResumo;
+    IOSink? gravador;
 
     final agora = DateTime.now().toUtc();
 
@@ -106,6 +109,8 @@ class AuditorBrutoPlaylist {
     int linhasLidas = 0;
     int registrosDesdeGravacao = 0;
 
+    int? codigoHttp;
+
     final Map<String, int> grupos = {};
     final Map<String, int> atributosEncontrados = {};
 
@@ -116,8 +121,14 @@ class AuditorBrutoPlaylist {
     int? numeroLinhaExtinf;
 
     Future<void> atualizarResumo() async {
+      final arquivo = arquivoResumo;
+
+      if (arquivo == null) {
+        return;
+      }
+
       final resumo = <String, dynamic>{
-        'versao': 1,
+        'versao': 2,
         'identificador': identificador,
         'inicio_utc': agora.toIso8601String(),
         'atualizacao_utc':
@@ -126,17 +137,18 @@ class AuditorBrutoPlaylist {
         'total_registros': totalRegistros,
         'registros_invalidos': registrosInvalidos,
         'linhas_lidas': linhasLidas,
+        'codigo_http': codigoHttp,
+        'erro_tipo': erroTipo,
         'grupos': grupos,
         'atributos_encontrados': atributosEncontrados,
-        'erro_tipo': erroTipo,
         'arquivo_registros': 'registros.jsonl',
         'observacao':
             'Auditoria bruta. Nenhuma classificação foi aplicada.',
         'seguranca':
-            'URLs e atributos sensíveis são mascarados.',
+            'Dados de autenticação são mascarados nas URLs e atributos.',
       };
 
-      await arquivoResumo.writeAsString(
+      await arquivo.writeAsString(
         const JsonEncoder.withIndent('  ').convert(resumo),
         encoding: utf8,
         flush: true,
@@ -168,171 +180,194 @@ class AuditorBrutoPlaylist {
       status = 'conectando';
       await atualizarResumo();
 
-      final requisicao = http.Request('GET', uri);
+      try {
+        final requisicao = http.Request('GET', uri);
 
-      requisicao.headers['Accept'] =
-          'application/x-mpegURL, '
-          'application/vnd.apple.mpegurl, '
-          'audio/mpegurl, '
-          'audio/x-mpegurl, '
-          'text/plain, '
-          '*/*';
+        requisicao.headers['Accept'] =
+            'application/x-mpegURL, '
+            'application/vnd.apple.mpegurl, '
+            'audio/mpegurl, '
+            'audio/x-mpegurl, '
+            'text/plain, '
+            '*/*';
 
-      requisicao.headers['User-Agent'] = 'MundoPlayTV/1.0';
-      requisicao.followRedirects = true;
-      requisicao.maxRedirects = 5;
+        requisicao.headers['User-Agent'] = 'MundoPlayTV/1.0';
+        requisicao.followRedirects = true;
+        requisicao.maxRedirects = 5;
 
-      final resposta = await _cliente
-          .send(requisicao)
-          .timeout(tempoLimite);
+        final resposta = await _cliente
+            .send(requisicao)
+            .timeout(tempoLimite);
 
-      if (resposta.statusCode < 200 ||
-          resposta.statusCode >= 300) {
-        await resposta.stream.drain<void>();
+        if (resposta.statusCode < 200 ||
+            resposta.statusCode >= 300) {
+          codigoHttp = resposta.statusCode;
 
-        throw HttpException(
-          'Resposta HTTP ${resposta.statusCode}.',
-        );
-      }
+          await resposta.stream.drain<void>();
 
-      final contentType =
-          resposta.headers['content-type']?.toLowerCase() ?? '';
-
-      if (contentType.contains('text/html') ||
-          contentType.contains('application/xhtml')) {
-        await resposta.stream.drain<void>();
-
-        throw const FormatException(
-          'O servidor respondeu HTML em vez de uma playlist.',
-        );
-      }
-
-      final charset = RegExp(
-        r'charset\s*=\s*["\x27]?([^;"\s]+)',
-        caseSensitive: false,
-      ).firstMatch(contentType)?.group(1)?.toLowerCase();
-
-      final decoder = charset == 'iso-8859-1' ||
-              charset == 'latin1' ||
-              charset == 'latin-1'
-          ? latin1.decoder
-          : utf8.decoder;
-
-      status = 'recebendo';
-      await atualizarResumo();
-
-      final linhas = resposta.stream
-          .transform(decoder)
-          .transform(const LineSplitter())
-          .timeout(tempoLimite);
-
-      await for (final linhaOriginal in linhas) {
-        if (_encerrado) {
-          throw StateError(
-            'Auditoria interrompida pelo aplicativo.',
+          throw HttpException(
+            'Resposta HTTP ${resposta.statusCode}.',
           );
         }
 
-        linhasLidas++;
+        final contentType =
+            resposta.headers['content-type']?.toLowerCase() ?? '';
 
-        final linha = linhaOriginal
-            .replaceFirst('\uFEFF', '')
-            .trim();
+        if (contentType.contains('text/html') ||
+            contentType.contains('application/xhtml')) {
+          await resposta.stream.drain<void>();
 
-        if (linha.isEmpty) {
-          continue;
+          throw const FormatException(
+            'O servidor respondeu HTML em vez de uma playlist.',
+          );
         }
 
-        if (linha.startsWith('#EXTINF:')) {
-          if (linhaExtinf != null) {
-            registrosInvalidos++;
+        final charset = RegExp(
+          r'charset\s*=\s*["\x27]?([^;"\s]+)',
+          caseSensitive: false,
+        ).firstMatch(contentType)?.group(1)?.toLowerCase();
+
+        final decoder = charset == 'iso-8859-1' ||
+                charset == 'latin1' ||
+                charset == 'latin-1'
+            ? latin1.decoder
+            : utf8.decoder;
+
+        status = 'recebendo';
+        await atualizarResumo();
+
+        final linhas = resposta.stream
+            .transform(decoder)
+            .transform(const LineSplitter())
+            .timeout(tempoLimite);
+
+        await for (final linhaOriginal in linhas) {
+          if (_encerrado) {
+            throw StateError(
+              'Auditoria interrompida pelo aplicativo.',
+            );
           }
 
-          linhaExtinf = linha;
-          numeroLinhaExtinf = linhasLidas;
-          continue;
+          linhasLidas++;
+
+          final linha = linhaOriginal
+              .replaceFirst('\uFEFF', '')
+              .trim();
+
+          if (linha.isEmpty) {
+            continue;
+          }
+
+          if (linha.startsWith('#EXTINF:')) {
+            if (linhaExtinf != null) {
+              registrosInvalidos++;
+            }
+
+            linhaExtinf = linha;
+            numeroLinhaExtinf = linhasLidas;
+            continue;
+          }
+
+          if (linha.startsWith('#')) {
+            continue;
+          }
+
+          if (linhaExtinf == null) {
+            registrosInvalidos++;
+            continue;
+          }
+
+          final extinf = linhaExtinf;
+          final linhaExtinfAtual = numeroLinhaExtinf;
+
+          linhaExtinf = null;
+          numeroLinhaExtinf = null;
+
+          if (extinf == null || linhaExtinfAtual == null) {
+            registrosInvalidos++;
+            continue;
+          }
+
+          final urlConteudo = Uri.tryParse(linha);
+
+          if (urlConteudo == null ||
+              !urlConteudo.hasAuthority ||
+              urlConteudo.host.isEmpty ||
+              !_esquemasPermitidos.contains(
+                urlConteudo.scheme.toLowerCase(),
+              )) {
+            registrosInvalidos++;
+            continue;
+          }
+
+          final separador = _localizarSeparadorNome(extinf);
+
+          if (separador < 0) {
+            registrosInvalidos++;
+            continue;
+          }
+
+          final cabecalho = extinf.substring(0, separador);
+          final nome = extinf.substring(separador + 1).trim();
+
+          if (nome.isEmpty) {
+            registrosInvalidos++;
+            continue;
+          }
+
+          final atributos = _extrairAtributos(cabecalho);
+
+          final grupo = atributos['group-title'] ?? '';
+
+          if (grupo.isNotEmpty) {
+            grupos.update(
+              grupo,
+              (quantidade) => quantidade + 1,
+              ifAbsent: () => 1,
+            );
+          }
+
+          for (final chave in atributos.keys) {
+            atributosEncontrados.update(
+              chave,
+              (quantidade) => quantidade + 1,
+              ifAbsent: () => 1,
+            );
+          }
+
+          final registro = <String, dynamic>{
+            'numero_registro': totalRegistros + 1,
+            'linha_extinf': linhaExtinfAtual,
+            'linha_url': linhasLidas,
+            'extinf_original_sanitizada':
+                _sanitizarExtinf(extinf),
+            'nome': nome,
+            'grupo': grupo,
+            'atributos': _sanitizarAtributos(atributos),
+            'url': _mascararUrl(linha),
+          };
+
+          gravador.writeln(jsonEncode(registro));
+
+          totalRegistros++;
+          registrosDesdeGravacao++;
+
+          if (registrosDesdeGravacao >= intervaloGravacao) {
+            await gravador.flush();
+            registrosDesdeGravacao = 0;
+            await atualizarResumo();
+          }
         }
 
-        if (linha.startsWith('#')) {
-          continue;
-        }
-
-        if (linhaExtinf == null) {
+        if (linhaExtinf != null) {
           registrosInvalidos++;
-          continue;
         }
 
-        final extinf = linhaExtinf!;
-        final linhaExtinfAtual = numeroLinhaExtinf!;
-
-        linhaExtinf = null;
-        numeroLinhaExtinf = null;
-
-        final separador = _localizarSeparadorNome(extinf);
-
-        if (separador < 0) {
-          registrosInvalidos++;
-          continue;
-        }
-
-        final cabecalho = extinf.substring(0, separador);
-        final nome = extinf.substring(separador + 1).trim();
-
-        if (nome.isEmpty || linha.isEmpty) {
-          registrosInvalidos++;
-          continue;
-        }
-
-        final atributos = _extrairAtributos(cabecalho);
-
-        final grupo = atributos['group-title'] ?? '';
-
-        if (grupo.isNotEmpty) {
-          grupos.update(
-            grupo,
-            (quantidade) => quantidade + 1,
-            ifAbsent: () => 1,
-          );
-        }
-
-        for (final chave in atributos.keys) {
-          atributosEncontrados.update(
-            chave,
-            (quantidade) => quantidade + 1,
-            ifAbsent: () => 1,
-          );
-        }
-
-        final registro = <String, dynamic>{
-          'numero_registro': totalRegistros + 1,
-          'linha_extinf': linhaExtinfAtual,
-          'linha_url': linhasLidas,
-          'nome': nome,
-          'grupo': grupo,
-          'atributos': _sanitizarAtributos(atributos),
-          'url': _mascararUrl(linha),
-        };
-
-        gravador.writeln(jsonEncode(registro));
-
-        totalRegistros++;
-        registrosDesdeGravacao++;
-
-        if (registrosDesdeGravacao >= intervaloGravacao) {
-          await gravador.flush();
-          registrosDesdeGravacao = 0;
-          await atualizarResumo();
-        }
+        status = 'concluida';
+      } catch (erro) {
+        status = 'interrompida';
+        erroTipo = erro.runtimeType.toString();
       }
-
-      if (linhaExtinf != null) {
-        registrosInvalidos++;
-      }
-
-      status = 'concluida';
-    } catch (erro) {
-      status = 'interrompida';
-      erroTipo = erro.runtimeType.toString();
     } finally {
       if (gravador != null) {
         try {
@@ -344,24 +379,29 @@ class AuditorBrutoPlaylist {
         }
       }
 
-      if (!_encerrado || arquivoResumoExiste(diretorio)) {
-        // O resumo final é gravado depois do fechamento
-        // do JSONL, preservando os registros já recebidos.
-        try {
-          await atualizarResumo();
-        } catch (_) {
-          status = 'interrompida';
-          erroTipo ??= 'ErroResumo';
-        }
+      try {
+        await atualizarResumo();
+      } catch (_) {
+        status = 'interrompida';
+        erroTipo ??= 'ErroResumo';
       }
 
       _auditando = false;
     }
 
+    final registrosFinal = arquivoRegistros;
+    final resumoFinal = arquivoResumo;
+
+    if (registrosFinal == null || resumoFinal == null) {
+      throw StateError(
+        'Não foi possível criar os arquivos da auditoria.',
+      );
+    }
+
     return ResultadoAuditoriaBruta(
-      diretorio: arquivoRegistros.parent.path,
-      arquivoRegistros: arquivoRegistros.path,
-      arquivoResumo: arquivoResumo.path,
+      diretorio: registrosFinal.parent.path,
+      arquivoRegistros: registrosFinal.path,
+      arquivoResumo: resumoFinal.path,
       totalRegistros: totalRegistros,
       registrosInvalidos: registrosInvalidos,
       linhasLidas: linhasLidas,
@@ -378,7 +418,6 @@ class AuditorBrutoPlaylist {
 
     for (final match in regex.allMatches(cabecalho)) {
       final chave = match.group(1)!.toLowerCase();
-
       var valor = match.group(2)!.trim();
 
       if (valor.length >= 2 &&
@@ -415,9 +454,47 @@ class AuditorBrutoPlaylist {
     return resultado;
   }
 
+  String _sanitizarExtinf(String linha) {
+    final regex = RegExp(
+      r'''([a-zA-Z0-9_-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s]+)''',
+    );
+
+    return linha.replaceAllMapped(regex, (match) {
+      final chave = match.group(1)!;
+      final valorOriginal = match.group(2)!;
+
+      final aspas = valorOriginal.startsWith('"')
+          ? '"'
+          : valorOriginal.startsWith("'")
+              ? "'"
+              : '';
+
+      var valor = valorOriginal;
+
+      if (aspas.isNotEmpty &&
+          valor.length >= 2 &&
+          valor.endsWith(aspas)) {
+        valor = valor.substring(1, valor.length - 1);
+      }
+
+      if (_atributoSensivel(chave)) {
+        return '$chave=$aspas[REMOVIDO]$aspas';
+      }
+
+      if (valor.startsWith('http://') ||
+          valor.startsWith('https://')) {
+        final urlSegura = _mascararUrl(valor);
+        return '$chave=$aspas$urlSegura$aspas';
+      }
+
+      return match.group(0)!;
+    });
+  }
+
   bool _atributoSensivel(String chave) {
     return RegExp(
-      r'password|passwd|token|authorization|auth|secret|api[_-]?key',
+      r'^(password|passwd|pass|pwd|token|access_token|refresh_token|'
+      r'authorization|auth|secret|api[_-]?key|username|user|login)$',
       caseSensitive: false,
     ).hasMatch(chave);
   }
@@ -426,21 +503,18 @@ class AuditorBrutoPlaylist {
     final uri = Uri.tryParse(valor);
 
     if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        uri.host.isEmpty) {
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        !_esquemasPermitidos.contains(uri.scheme.toLowerCase())) {
       return '[URL NÃO VALIDADA]';
     }
 
-    final parametros = <String, String>{};
+    final parametros = <String, dynamic>{};
 
     for (final entrada in uri.queryParametersAll.entries) {
-      final chave = entrada.key;
-
-      final sensivel = _atributoSensivel(chave);
-
-      parametros[chave] = sensivel
+      parametros[entrada.key] = _atributoSensivel(entrada.key)
           ? '[REMOVIDO]'
-          : entrada.value.join(',');
+          : entrada.value;
     }
 
     final partes = uri.pathSegments.toList();
@@ -453,13 +527,12 @@ class AuditorBrutoPlaylist {
       partes[2] = '[REMOVIDO]';
     }
 
-    final urlSegura = Uri(
-      scheme: uri.scheme,
-      host: uri.host,
-      port: uri.hasPort ? uri.port : null,
+    final urlSegura = uri.replace(
+      userInfo: '',
       pathSegments: partes,
       queryParameters:
           parametros.isEmpty ? null : parametros,
+      fragment: '',
     );
 
     return urlSegura.toString();
@@ -490,10 +563,6 @@ class AuditorBrutoPlaylist {
     }
 
     return -1;
-  }
-
-  bool arquivoResumoExiste(Directory diretorio) {
-    return diretorio.existsSync();
   }
 
   void dispose() {
