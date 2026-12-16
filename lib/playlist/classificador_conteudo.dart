@@ -1,5 +1,7 @@
+
 enum CategoriaClassificada {
   canal,
+  radio,
   filme,
   serie,
   naoClassificado,
@@ -43,8 +45,6 @@ class ClassificadorConteudo {
       'televisao',
       'television',
       'iptv',
-      'radio',
-      'radios',
       'web tv',
       'canais abertos',
       'canais fechados',
@@ -53,6 +53,17 @@ class ClassificadorConteudo {
       'canais esportivos',
       'canais de noticias',
       'noticias ao vivo',
+    ],
+    CategoriaClassificada.radio: [
+      'radio',
+      'radios',
+      'web radio',
+      'web radios',
+      'radio ao vivo',
+      'estacoes de radio',
+      'estacao de radio',
+      'radios brasileiras',
+      'radios internacionais',
     ],
     CategoriaClassificada.filme: [
       'filme',
@@ -106,6 +117,7 @@ class ClassificadorConteudo {
     'filmes': CategoriaClassificada.filme,
     'vod': CategoriaClassificada.filme,
     'video on demand': CategoriaClassificada.filme,
+
     'series': CategoriaClassificada.serie,
     'serie': CategoriaClassificada.serie,
     'show': CategoriaClassificada.serie,
@@ -114,6 +126,7 @@ class ClassificadorConteudo {
     'tv shows': CategoriaClassificada.serie,
     'episode': CategoriaClassificada.serie,
     'episodes': CategoriaClassificada.serie,
+
     'live': CategoriaClassificada.canal,
     'live tv': CategoriaClassificada.canal,
     'channel': CategoriaClassificada.canal,
@@ -121,7 +134,11 @@ class ClassificadorConteudo {
     'tv': CategoriaClassificada.canal,
     'canal': CategoriaClassificada.canal,
     'canais': CategoriaClassificada.canal,
-    'radio': CategoriaClassificada.canal,
+
+    'radio': CategoriaClassificada.radio,
+    'radios': CategoriaClassificada.radio,
+    'web radio': CategoriaClassificada.radio,
+    'web radios': CategoriaClassificada.radio,
   };
 
   static const List<String> _chavesCategoria = [
@@ -139,8 +156,6 @@ class ClassificadorConteudo {
   static const List<String> _chavesUrl = [
     'type',
     'category',
-    'content type',
-    'content category',
     'content type',
     'content_type',
     'stream type',
@@ -170,6 +185,11 @@ class ClassificadorConteudo {
     'live',
     'channel',
     'channels',
+  ];
+
+  static const List<String> _caminhosRadio = [
+    'radio',
+    'radios',
   ];
 
   static final List<RegExp> _padroesEpisodio = [
@@ -215,6 +235,7 @@ class ClassificadorConteudo {
 
     final pontos = <CategoriaClassificada, int>{
       CategoriaClassificada.canal: 0,
+      CategoriaClassificada.radio: 0,
       CategoriaClassificada.filme: 0,
       CategoriaClassificada.serie: 0,
     };
@@ -373,6 +394,14 @@ class ClassificadorConteudo {
       );
     }
 
+    if (segmentos.any(_caminhosRadio.contains)) {
+      adicionarPontos(
+        CategoriaClassificada.radio,
+        7,
+        'Caminho da URL indica transmissão de rádio.',
+      );
+    }
+
     // 5. Analisa parâmetros da URL.
     final parametros = uri.queryParameters;
 
@@ -403,7 +432,7 @@ class ClassificadorConteudo {
     }
 
     // 6. Identificadores de programação.
-    // Não são suficientes para classificar um canal sozinhos.
+    // São evidências fracas e não classificam um canal sozinhos.
     if (tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
@@ -432,6 +461,13 @@ class ClassificadorConteudo {
     if (RegExp(r'\.(ts|m3u8)$').hasMatch(caminho)) {
       adicionarEvidencia(
         'URL utiliza formato comum em transmissões de mídia.',
+      );
+    }
+
+    if (RegExp(r'\.(mp3|aac|ogg|opus|flac|wav)$')
+        .hasMatch(caminho)) {
+      adicionarEvidencia(
+        'URL utiliza formato comum de áudio.',
       );
     }
 
