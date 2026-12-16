@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../banco_dados.dart';
 import '../playlist/auditor_bruto_playlist.dart';
+import '../playlist/auditorias_page.dart';
 import '../playlist/sincronizador_playlist.dart';
 import 'home_page.dart';
 
@@ -189,6 +191,35 @@ class _LoginPageState extends State<LoginPage> {
     return uri != null &&
         uri.hasAuthority &&
         (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
+  Future<void> consultarAuditorias() async {
+    if (processando) return;
+
+    try {
+      final documentos = await getApplicationDocumentsDirectory();
+
+      if (!mounted) return;
+
+      final diretorioAuditorias = Directory(
+        '${documentos.path}${Platform.pathSeparator}auditorias',
+      );
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AuditoriasPage(
+            diretorioAuditorias: diretorioAuditorias,
+          ),
+        ),
+      );
+    } catch (erro) {
+      if (mounted) {
+        mostrarMensagem(
+          'Não foi possível abrir as auditorias: $erro',
+        );
+      }
+    }
   }
 
   Future<void> entrar() async {
@@ -619,6 +650,31 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 52,
+            child: OutlinedButton.icon(
+              onPressed: processando ? null : consultarAuditorias,
+              icon: const Icon(
+                Icons.folder_open_outlined,
+                color: verde,
+              ),
+              label: const Text(
+                'CONSULTAR AUDITORIAS',
+                style: TextStyle(
+                  color: verde,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: verde),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 18),
           const Text(
             'Não fornecemos listas ou credenciais. Utilize os dados do seu provedor.',
