@@ -64,6 +64,12 @@ class SincronizadorPlaylist {
         _carregadorProprio = carregador == null,
         _bancoProprio = banco == null;
 
+  void _verificarAtivo() {
+    if (_encerrado) {
+      throw StateError('O sincronizador já foi encerrado.');
+    }
+  }
+
   /// Registra uma importação para impedir que os recursos
   /// sejam liberados enquanto ela ainda estiver executando.
   Future<int> _registrarImportacao(Future<int> importacao) {
@@ -126,9 +132,26 @@ class SincronizadorPlaylist {
     final liberarTrava = await _reservarTrava(provedorId);
 
     try {
+      // Impede que uma operação que estava esperando a trava
+      // continue depois que o sincronizador foi encerrado.
+      _verificarAtivo();
+
       final catalogoId = await _banco.iniciarCatalogo(
         provedorId: provedorId,
       );
+
+      if (_encerrado) {
+        try {
+          await _banco.descartarCatalogo(
+            provedorId: provedorId,
+            catalogoId: catalogoId,
+          );
+        } catch (_) {
+          // Preserva o encerramento.
+        }
+
+        _verificarAtivo();
+      }
 
       final importacao = _registrarImportacao(
         _executarImportacao(
@@ -160,9 +183,28 @@ class SincronizadorPlaylist {
     late final int catalogoId;
 
     try {
+      // A operação pode ter sido encerrada enquanto aguardava
+      // outra importação do mesmo provedor.
+      _verificarAtivo();
+
       catalogoId = await _banco.iniciarCatalogo(
         provedorId: provedorId,
       );
+
+      // Não inicia o carregador se o sincronizador foi encerrado
+      // durante a criação do catálogo.
+      if (_encerrado) {
+        try {
+          await _banco.descartarCatalogo(
+            provedorId: provedorId,
+            catalogoId: catalogoId,
+          );
+        } catch (_) {
+          // Preserva o encerramento.
+        }
+
+        _verificarAtivo();
+      }
     } catch (_) {
       await liberarTrava();
       rethrow;
@@ -215,9 +257,7 @@ class SincronizadorPlaylist {
     String provedorId,
     int tamanhoLote,
   ) {
-    if (_encerrado) {
-      throw StateError('O sincronizador já foi encerrado.');
-    }
+    _verificarAtivo();
 
     if (endereco.trim().isEmpty) {
       throw ArgumentError('O endereço da playlist é obrigatório.');
@@ -258,6 +298,7 @@ class SincronizadorPlaylist {
       final lote = <ItemPlaylist>[];
       int totalSalvo = 0;
 
+      // Busca os conteúdos diretamente pelo carregador HTTP.
       await for (final item in _carregador.carregar(endereco)) {
         lote.add(item);
 
@@ -280,6 +321,7 @@ class SincronizadorPlaylist {
         }
       }
 
+      // Grava os conteúdos restantes, mesmo que sejam menos de 500.
       if (lote.isNotEmpty) {
         final quantidade = await _banco.salvarLote(
           List<ItemPlaylist>.from(lote),
@@ -327,7 +369,7 @@ class SincronizadorPlaylist {
   }
 
   /// Encerra somente depois que todas as importações
-  /// desta instância terminarem.
+  /// registradas nesta instância terminarem.
   Future<void> dispose() {
     return _encerramento ??= _encerrar();
   }
