@@ -3,6 +3,7 @@ import 'classificador_conteudo.dart';
 
 enum TipoConteudo {
   canal,
+  radio,
   filme,
   serie,
   naoClassificado,
@@ -40,6 +41,7 @@ class ItemPlaylist {
 
 class ResultadoAnalisePlaylist {
   final List<ItemPlaylist> canais;
+  final List<ItemPlaylist> radios;
   final List<ItemPlaylist> filmes;
   final List<ItemPlaylist> series;
   final List<ItemPlaylist> naoClassificados;
@@ -48,6 +50,7 @@ class ResultadoAnalisePlaylist {
 
   const ResultadoAnalisePlaylist({
     required this.canais,
+    required this.radios,
     required this.filmes,
     required this.series,
     required this.naoClassificados,
@@ -57,6 +60,7 @@ class ResultadoAnalisePlaylist {
 
   int get total =>
       canais.length +
+      radios.length +
       filmes.length +
       series.length +
       naoClassificados.length;
@@ -77,6 +81,7 @@ class AnalisadorPlaylist {
     );
 
     final canais = <ItemPlaylist>[];
+    final radios = <ItemPlaylist>[];
     final filmes = <ItemPlaylist>[];
     final series = <ItemPlaylist>[];
     final naoClassificados = <ItemPlaylist>[];
@@ -126,6 +131,10 @@ class AnalisadorPlaylist {
           canais.add(item);
           break;
 
+        case TipoConteudo.radio:
+          radios.add(item);
+          break;
+
         case TipoConteudo.filme:
           filmes.add(item);
           break;
@@ -146,6 +155,7 @@ class AnalisadorPlaylist {
 
     return ResultadoAnalisePlaylist(
       canais: List.unmodifiable(canais),
+      radios: List.unmodifiable(radios),
       filmes: List.unmodifiable(filmes),
       series: List.unmodifiable(series),
       naoClassificados: List.unmodifiable(naoClassificados),
@@ -232,8 +242,6 @@ class AnalisadorPlaylist {
       return null;
     }
 
-    // Espaços em caminhos e nomes de arquivos são codificados
-    // sem descartar o registro da playlist.
     final enderecoCodificado = endereco.replaceAll(' ', '%20');
 
     final uri = Uri.tryParse(enderecoCodificado);
@@ -257,6 +265,9 @@ class AnalisadorPlaylist {
     switch (categoria) {
       case CategoriaClassificada.canal:
         return TipoConteudo.canal;
+
+      case CategoriaClassificada.radio:
+        return TipoConteudo.radio;
 
       case CategoriaClassificada.filme:
         return TipoConteudo.filme;
