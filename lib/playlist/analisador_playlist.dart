@@ -73,6 +73,9 @@ class AnalisadorPlaylist {
     r'''([a-zA-Z0-9_-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s]+)''',
   );
 
+  /// Analisa uma playlist completa.
+  ///
+  /// Mantido para compatibilidade com os outros componentes.
   ResultadoAnalisePlaylist analisar(String conteudo) {
     final conteudoSemBOM = conteudo.replaceFirst('\uFEFF', '');
 
@@ -115,9 +118,10 @@ class AnalisadorPlaylist {
         continue;
       }
 
-      final item = _criarItem(linhaExtinf, linha);
-
+      final extinfAtual = linhaExtinf;
       linhaExtinf = null;
+
+      final item = analisarRegistro(extinfAtual, linha);
 
       if (item == null) {
         invalidas++;
@@ -162,6 +166,32 @@ class AnalisadorPlaylist {
       totalLinhas: validas,
       linhasInvalidas: invalidas,
     );
+  }
+
+  /// Analisa somente um registro M3U.
+  ///
+  /// Recebe a linha EXTINF e a linha contendo a URL.
+  /// Retorna um único ItemPlaylist ou null quando inválido.
+  ///
+  /// Não cria listas de categorias nem ResultadoAnalisePlaylist.
+  ItemPlaylist? analisarRegistro(String extinf, String url) {
+    final cabecalho = extinf
+        .replaceFirst('\uFEFF', '')
+        .trim();
+
+    final endereco = url
+        .replaceFirst('\uFEFF', '')
+        .trim();
+
+    if (!cabecalho.startsWith('#EXTINF:')) {
+      return null;
+    }
+
+    if (endereco.isEmpty || endereco.startsWith('#')) {
+      return null;
+    }
+
+    return _criarItem(cabecalho, endereco);
   }
 
   ItemPlaylist? _criarItem(String extinf, String url) {
