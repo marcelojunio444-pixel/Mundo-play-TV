@@ -64,6 +64,12 @@ class _HomePageState extends State<HomePage> {
       'icone': Icons.connected_tv,
       'cor': const Color(0xFF12664F),
     },
+    {
+      'titulo': 'RÁDIOS',
+      'subtitulo': 'Suas estações favoritas.',
+      'icone': Icons.radio,
+      'cor': const Color(0xFF795548),
+    },
   ];
 
   final List<Map<String, dynamic>> categorias = [
@@ -72,6 +78,12 @@ class _HomePageState extends State<HomePage> {
       'descricao': 'Canais de televisão',
       'icone': Icons.live_tv,
       'tipo': 'canal',
+    },
+    {
+      'nome': 'Rádios',
+      'descricao': 'Estações de rádio',
+      'icone': Icons.radio,
+      'tipo': 'radio',
     },
     {
       'nome': 'Filmes',
@@ -175,6 +187,7 @@ class _HomePageState extends State<HomePage> {
     if (id == null) {
       return {
         'canal': 0,
+        'radio': 0,
         'filme': 0,
         'serie': 0,
       };
@@ -185,6 +198,11 @@ class _HomePageState extends State<HomePage> {
         catalogoId: id,
         provedorId: 'padrao',
         tipo: 'canal',
+      ),
+      banco.contarItensCatalogo(
+        catalogoId: id,
+        provedorId: 'padrao',
+        tipo: 'radio',
       ),
       banco.contarItensCatalogo(
         catalogoId: id,
@@ -200,8 +218,9 @@ class _HomePageState extends State<HomePage> {
 
     return {
       'canal': resultados[0],
-      'filme': resultados[1],
-      'serie': resultados[2],
+      'radio': resultados[1],
+      'filme': resultados[2],
+      'serie': resultados[3],
     };
   }
 
@@ -301,9 +320,7 @@ class _HomePageState extends State<HomePage> {
   void selecionarCategoria(String nome) {
     if (nome == 'Início') return;
 
-    if (nome == 'TV ao vivo' ||
-        nome == 'Filmes' ||
-        nome == 'Séries') {
+    if (categorias.any((item) => item['nome'] == nome)) {
       final telaPequena =
           MediaQuery.of(context).size.width < 900;
 
@@ -328,6 +345,7 @@ class _HomePageState extends State<HomePage> {
     final itens = [
       {'nome': 'Início', 'icone': Icons.home_rounded},
       {'nome': 'TV ao vivo', 'icone': Icons.live_tv},
+      {'nome': 'Rádios', 'icone': Icons.radio},
       {'nome': 'Filmes', 'icone': Icons.movie},
       {'nome': 'Séries', 'icone': Icons.video_library},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
@@ -1039,6 +1057,21 @@ class _CatalogoPageState extends State<CatalogoPage> {
     carregarItens(reiniciar: true);
   }
 
+  IconData _iconeTipo() {
+    switch (widget.tipo) {
+      case 'canal':
+        return Icons.live_tv;
+      case 'radio':
+        return Icons.radio;
+      case 'filme':
+        return Icons.movie;
+      case 'serie':
+        return Icons.video_library;
+      default:
+        return Icons.play_circle_outline;
+    }
+  }
+
   Widget construirItem(Map<String, Object?> item) {
     final nome = item['nome']?.toString() ?? 'Sem nome';
     final grupo = item['grupo']?.toString() ?? '';
@@ -1072,11 +1105,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       ),
       child: ListTile(
         leading: Icon(
-          widget.tipo == 'canal'
-              ? Icons.live_tv
-              : widget.tipo == 'filme'
-                  ? Icons.movie
-                  : Icons.video_library,
+          _iconeTipo(),
           color: verde,
           size: 30,
         ),
