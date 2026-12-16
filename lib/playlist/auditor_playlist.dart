@@ -1,6 +1,4 @@
 
-import 'dart:convert';
-
 import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 import 'package:mundo_play_tv/playlist/carregador_playlist.dart';
 
@@ -11,7 +9,6 @@ class ResultadoAuditoriaPlaylist {
   final int series;
   final int naoClassificados;
   final int episodios;
-  final int possiveisDuplicados;
 
   const ResultadoAuditoriaPlaylist({
     required this.totalRegistros,
@@ -20,10 +17,11 @@ class ResultadoAuditoriaPlaylist {
     required this.series,
     required this.naoClassificados,
     required this.episodios,
-    required this.possiveisDuplicados,
   });
 
   int get totalIdentificado => canais + filmes + series;
+
+  int get totalNaoIdentificado => naoClassificados;
 
   Map<String, dynamic> toJson() {
     return {
@@ -33,7 +31,8 @@ class ResultadoAuditoriaPlaylist {
       'series': series,
       'nao_classificados': naoClassificados,
       'episodios': episodios,
-      'possiveis_duplicados': possiveisDuplicados,
+      'total_identificado': totalIdentificado,
+      'total_nao_identificado': totalNaoIdentificado,
     };
   }
 }
@@ -43,6 +42,7 @@ class AuditorPlaylist {
   final bool _carregadorProprio;
 
   bool _encerrado = false;
+  bool _auditando = false;
 
   AuditorPlaylist({
     CarregadorPlaylist? carregador,
@@ -58,80 +58,74 @@ class AuditorPlaylist {
       );
     }
 
-    int canais = 0;
-    int filmes = 0;
-    int series = 0;
-    int naoClassificados = 0;
-    int episodios = 0;
-    int duplicados = 0;
+    if (_auditando) {
+      throw StateError(
+        'Já existe uma auditoria em andamento.',
+      );
+    }
 
-    final Set<String> identificadores = {};
+    _auditando = true;
 
-    await for (final item in _carregador.carregar(endereco)) {
+    try {
+      int canais = 0;
+      int filmes = 0;
+      int series = 0;
+      int naoClassificados = 0;
+      int episodios = 0;
+
+      await for (final item in _carregador.carregar(endereco)) {
+        if (_encerrado) {
+          throw StateError(
+            'A auditoria foi encerrada durante a leitura.',
+          );
+        }
+
+        switch (item.tipo) {
+          case TipoConteudo.canal:
+            canais++;
+            break;
+
+          case TipoConteudo.filme:
+            filmes++;
+            break;
+
+          case TipoConteudo.serie:
+            series++;
+
+            if (item.temporada != null ||
+                item.episodio != null) {
+              episodios++;
+            }
+            break;
+
+          case TipoConteudo.naoClassificado:
+            naoClassificados++;
+            break;
+        }
+      }
+
       if (_encerrado) {
         throw StateError(
           'A auditoria foi encerrada durante a leitura.',
         );
       }
 
-      switch (item.tipo) {
-        case TipoConteudo.canal:
-          canais++;
-          break;
-
-        case TipoConteudo.filme:
-          filmes++;
-          break;
-
-        case TipoConteudo.serie:
-          series++;
-
-          if (item.temporada != null ||
-              item.episodio != null) {
-            episodios++;
-          }
-          break;
-
-        case TipoConteudo.naoClassificado:
-          naoClassificados++;
-          break;
-      }
-
-      final identificador = _criarIdentificador(item);
-
-      if (!identificadores.add(identificador)) {
-        duplicados++;
-      }
-    }
-
-    return ResultadoAuditoriaPlaylist(
-      totalRegistros: canais +
+      final total = canais +
           filmes +
           series +
-          naoClassificados,
-      canais: canais,
-      filmes: filmes,
-      series: series,
-      naoClassificados: naoClassificados,
-      episodios: episodios,
-      possiveisDuplicados: duplicados,
-    );
-  }
+          naoClassificados;
 
-  String _criarIdentificador(ItemPlaylist item) {
-    final dados = [
-      item.nome.trim().toLowerCase(),
-      item.url.trim(),
-      item.grupo.trim().toLowerCase(),
-      item.tipo.name,
-      item.tvgId.trim().toLowerCase(),
-    ];
-
-    final conteudo = jsonEncode(dados);
-
-    return base64Url.encode(
-      utf8.encode(conteudo),
-    );
+      return ResultadoAuditoriaPlaylist(
+        totalRegistros: total,
+        canais: canais,
+        filmes: filmes,
+        series: series,
+        naoClassificados: naoClassificados,
+        episodios: episodios,
+      );
+    } finally {
+      _auditando = false;
+    }
   }
 
   void dispose() {
