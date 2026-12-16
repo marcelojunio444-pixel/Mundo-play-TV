@@ -26,10 +26,10 @@ class ResultadoAuditoriaBruta {
   });
 }
 
-/// Lê uma playlist sem utilizar o classificador e sem acessar o SQLite.
+/// Auditoria bruta, sem classificação e sem acesso ao SQLite.
 ///
 /// Os registros são gravados progressivamente em JSONL.
-/// O resumo é atualizado periodicamente e ao final da auditoria.
+/// O resumo é atualizado periodicamente e ao final.
 class AuditorBrutoPlaylist {
   static const Duration tempoLimitePadrao =
       Duration(seconds: 45);
@@ -78,14 +78,14 @@ class AuditorBrutoPlaylist {
       );
     }
 
-    final url = endereco.trim();
-    final uri = Uri.tryParse(url);
+    final enderecoLimpo = endereco.trim();
+    final uri = Uri.tryParse(enderecoLimpo);
 
-    if (url.isEmpty ||
+    if (enderecoLimpo.isEmpty ||
         uri == null ||
         !uri.hasAuthority ||
         uri.host.isEmpty ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
+        !{'http', 'https'}.contains(uri.scheme.toLowerCase())) {
       throw ArgumentError(
         'Informe uma URL HTTP ou HTTPS válida para a playlist.',
       );
@@ -128,7 +128,7 @@ class AuditorBrutoPlaylist {
       }
 
       final resumo = <String, dynamic>{
-        'versao': 2,
+        'versao': 3,
         'identificador': identificador,
         'inicio_utc': agora.toIso8601String(),
         'atualizacao_utc':
@@ -142,10 +142,12 @@ class AuditorBrutoPlaylist {
         'grupos': grupos,
         'atributos_encontrados': atributosEncontrados,
         'arquivo_registros': 'registros.jsonl',
+        'classificacao_aplicada': false,
+        'sqlite_utilizado': false,
         'observacao':
             'Auditoria bruta. Nenhuma classificação foi aplicada.',
         'seguranca':
-            'Dados de autenticação são mascarados nas URLs e atributos.',
+            'Credenciais conhecidas são mascaradas nos campos tratados.',
       };
 
       await arquivo.writeAsString(
@@ -159,17 +161,20 @@ class AuditorBrutoPlaylist {
       await diretorio.create(recursive: true);
 
       final pastaAuditoria = Directory(
-        '${diretorio.path}${Platform.pathSeparator}auditoria_$identificador',
+        '${diretorio.path}${Platform.pathSeparator}'
+        'auditoria_$identificador',
       );
 
       await pastaAuditoria.create(recursive: true);
 
       arquivoRegistros = File(
-        '${pastaAuditoria.path}${Platform.pathSeparator}registros.jsonl',
+        '${pastaAuditoria.path}${Platform.pathSeparator}'
+        'registros.jsonl',
       );
 
       arquivoResumo = File(
-        '${pastaAuditoria.path}${Platform.pathSeparator}resumo.json',
+        '${pastaAuditoria.path}${Platform.pathSeparator}'
+        'resumo.json',
       );
 
       gravador = arquivoRegistros.openWrite(
@@ -277,16 +282,11 @@ class AuditorBrutoPlaylist {
             continue;
           }
 
-          final extinf = linhaExtinf;
-          final linhaExtinfAtual = numeroLinhaExtinf;
+          final extinf = linhaExtinf!;
+          final linhaExtinfAtual = numeroLinhaExtinf!;
 
           linhaExtinf = null;
           numeroLinhaExtinf = null;
-
-          if (extinf == null || linhaExtinfAtual == null) {
-            registrosInvalidos++;
-            continue;
-          }
 
           final urlConteudo = Uri.tryParse(linha);
 
@@ -363,7 +363,9 @@ class AuditorBrutoPlaylist {
           registrosInvalidos++;
         }
 
-        status = 'concluida';
+        status = totalRegistros == 0
+            ? 'concluida_sem_registros'
+            : 'concluida';
       } catch (erro) {
         status = 'interrompida';
         erroTipo = erro.runtimeType.toString();
@@ -373,17 +375,21 @@ class AuditorBrutoPlaylist {
         try {
           await gravador.flush();
           await gravador.close();
-        } catch (_) {
+        } catch (erro) {
           status = 'interrompida';
-          erroTipo ??= 'ErroGravacao';
+          erroTipo ??= erro.runtimeType.toString();
+
+          try {
+            await gravador.close();
+          } catch (_) {}
         }
       }
 
       try {
         await atualizarResumo();
-      } catch (_) {
+      } catch (erro) {
         status = 'interrompida';
-        erroTipo ??= 'ErroResumo';
+        erroTipo ??= erro.runtimeType.toString();
       }
 
       _auditando = false;
@@ -492,11 +498,36 @@ class AuditorBrutoPlaylist {
   }
 
   bool _atributoSensivel(String chave) {
-    return RegExp(
-      r'^(password|passwd|pass|pwd|token|access_token|refresh_token|'
-      r'authorization|auth|secret|api[_-]?key|username|user|login)$',
-      caseSensitive: false,
-    ).hasMatch(chave);
+    final normalizada = chave
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+    const nomesSensíveis = {
+      'password',
+      'passwd',
+      'pass',
+      'pwd',
+      'token',
+      'accesstoken',
+      'refreshtoken',
+      'authorization',
+      'auth',
+      'secret',
+      'apikey',
+      'username',
+      'user',
+      'login',
+    };
+
+    if (nomesSensíveis.contains(normalizada)) {
+      return true;
+    }
+
+    return normalizada.contains('password') ||
+        normalizada.contains('passwd') ||
+        normalizada.contains('token') ||
+        normalizada.contains('secret') ||
+        normalizada.contains('apikey');
   }
 
   String _mascararUrl(String valor) {
@@ -512,9 +543,10 @@ class AuditorBrutoPlaylist {
     final parametros = <String, dynamic>{};
 
     for (final entrada in uri.queryParametersAll.entries) {
-      parametros[entrada.key] = _atributoSensivel(entrada.key)
-          ? '[REMOVIDO]'
-          : entrada.value;
+      parametros[entrada.key] =
+          _atributoSensivel(entrada.key)
+              ? '[REMOVIDO]'
+              : entrada.value;
     }
 
     final partes = uri.pathSegments.toList();
@@ -530,8 +562,7 @@ class AuditorBrutoPlaylist {
     final urlSegura = uri.replace(
       userInfo: '',
       pathSegments: partes,
-      queryParameters:
-          parametros.isEmpty ? null : parametros,
+      queryParameters: parametros.isEmpty ? null : parametros,
       fragment: '',
     );
 
