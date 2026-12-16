@@ -19,12 +19,11 @@ class AuditoriasPage extends StatefulWidget {
 class _AuditoriasPageState extends State<AuditoriasPage> {
   static const Color fundo = Color(0xFF090914);
   static const Color painel = Color(0xFF151529);
-  static const Color roxo = Color(0xFF793BFF);
   static const Color verde = Color(0xFF00E5A0);
 
   bool carregando = true;
   String? erro;
-  List<_AuditoriaEncontrada> auditorias = [];
+  List<AuditoriaEncontrada> auditorias = [];
 
   @override
   void initState() {
@@ -45,8 +44,7 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
         auditorias = [];
       } else {
         final diretorios = await raiz.list().toList();
-
-        final encontradas = <_AuditoriaEncontrada>[];
+        final encontradas = <AuditoriaEncontrada>[];
 
         for (final item in diretorios) {
           if (item is! Directory) continue;
@@ -68,7 +66,7 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
             if (dados is! Map<String, dynamic>) continue;
 
             encontradas.add(
-              _AuditoriaEncontrada(
+              AuditoriaEncontrada(
                 diretorio: item,
                 arquivoResumo: resumo,
                 arquivoRegistros: registros,
@@ -76,8 +74,7 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
               ),
             );
           } catch (_) {
-            // Uma auditoria com resumo corrompido não impede
-            // a leitura das demais.
+            // Um resumo corrompido não impede a leitura dos demais.
           }
         }
 
@@ -179,7 +176,6 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
                         itemBuilder: (context, index) {
                           final auditoria = auditorias[index];
                           final dados = auditoria.dados;
-
                           final status = valor(dados['status']);
 
                           return Card(
@@ -197,8 +193,7 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
                               subtitle: Padding(
                                 padding: const EdgeInsets.only(top: 10),
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       'Status: $status',
@@ -245,13 +240,13 @@ class _AuditoriasPageState extends State<AuditoriasPage> {
   }
 }
 
-class _AuditoriaEncontrada {
+class AuditoriaEncontrada {
   final Directory diretorio;
   final File arquivoResumo;
   final File arquivoRegistros;
   final Map<String, dynamic> dados;
 
-  const _AuditoriaEncontrada({
+  const AuditoriaEncontrada({
     required this.diretorio,
     required this.arquivoResumo,
     required this.arquivoRegistros,
@@ -260,7 +255,7 @@ class _AuditoriaEncontrada {
 }
 
 class DetalhesAuditoriaPage extends StatefulWidget {
-  final _AuditoriaEncontrada auditoria;
+  final AuditoriaEncontrada auditoria;
 
   const DetalhesAuditoriaPage({
     super.key,
@@ -272,17 +267,16 @@ class DetalhesAuditoriaPage extends StatefulWidget {
       _DetalhesAuditoriaPageState();
 }
 
-class _DetalhesAuditoriaPageState
-    extends State<DetalhesAuditoriaPage> {
+class _DetalhesAuditoriaPageState extends State<DetalhesAuditoriaPage> {
   static const Color fundo = Color(0xFF090914);
   static const Color painel = Color(0xFF151529);
   static const Color verde = Color(0xFF00E5A0);
 
-  final TextEditingController pesquisaController =
-      TextEditingController();
+  final TextEditingController pesquisaController = TextEditingController();
 
   List<Map<String, dynamic>> registros = [];
   bool carregandoRegistros = false;
+  bool registrosCarregados = false;
   String? erroRegistros;
   String filtro = '';
 
@@ -315,6 +309,8 @@ class _DetalhesAuditoriaPageState
   }
 
   Future<void> carregarRegistros() async {
+    if (carregandoRegistros || registrosCarregados) return;
+
     final arquivo = widget.auditoria.arquivoRegistros;
 
     setState(() {
@@ -344,12 +340,12 @@ class _DetalhesAuditoriaPageState
             encontrados.add(converterMapa(registro));
           }
         } catch (_) {
-          // Ignora somente a linha corrompida e continua
-          // lendo os demais registros.
+          // Ignora somente a linha corrompida e continua a leitura.
         }
       }
 
       registros = encontrados;
+      registrosCarregados = true;
     } catch (e) {
       erroRegistros = 'Erro ao ler os registros: $e';
     }
@@ -431,11 +427,16 @@ class _DetalhesAuditoriaPageState
           _campo('Linha do erro', dados['linha_erro']),
 
           _secao('REGISTROS INDIVIDUAIS'),
-          if (registros.isEmpty && !carregandoRegistros)
+
+          if (!registrosCarregados && !carregandoRegistros)
             ElevatedButton.icon(
               onPressed: carregarRegistros,
               icon: const Icon(Icons.list_alt),
-              label: const Text('CARREGAR REGISTROS'),
+              label: Text(
+                erroRegistros == null
+                    ? 'CARREGAR REGISTROS'
+                    : 'TENTAR NOVAMENTE',
+              ),
             ),
 
           if (carregandoRegistros)
@@ -452,6 +453,9 @@ class _DetalhesAuditoriaPageState
               style: const TextStyle(color: Colors.redAccent),
             ),
 
+          if (registrosCarregados && registros.isEmpty)
+            _aviso('Nenhum registro válido foi encontrado no arquivo.'),
+
           if (registros.isNotEmpty) ...[
             Text(
               '${registros.length} registros lidos do arquivo JSONL',
@@ -467,10 +471,7 @@ class _DetalhesAuditoriaPageState
               decoration: InputDecoration(
                 hintText: 'Pesquisar canal ou grupo',
                 hintStyle: const TextStyle(color: Colors.white54),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: verde,
-                ),
+                prefixIcon: const Icon(Icons.search, color: verde),
                 filled: true,
                 fillColor: painel,
                 border: OutlineInputBorder(
