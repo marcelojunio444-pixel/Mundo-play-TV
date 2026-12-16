@@ -12,7 +12,7 @@ class ImportacaoPlaylist {
   final Future<int> conclusao;
   final Future<void> Function() _liberarRecursos;
 
-  bool _encerrada = false;
+  Future<void>? _encerramento;
 
   ImportacaoPlaylist({
     required this.catalogoId,
@@ -21,11 +21,12 @@ class ImportacaoPlaylist {
   }) : _liberarRecursos = liberarRecursos;
 
   /// Aguarda a conclusão antes de liberar os recursos.
-  Future<void> dispose() async {
-    if (_encerrada) return;
+  /// Chamadas simultâneas compartilham o mesmo encerramento.
+  Future<void> dispose() {
+    return _encerramento ??= _encerrar();
+  }
 
-    _encerrada = true;
-
+  Future<void> _encerrar() async {
     try {
       await conclusao;
     } catch (_) {
@@ -49,7 +50,11 @@ class SincronizadorPlaylist {
   /// Bloqueio compartilhado entre todas as instâncias.
   static final Map<String, Future<void>> _travasPorProvedor = {};
 
+  /// Importações que ainda estão em execução nesta instância.
+  final Set<Future<int>> _importacoesAtivas = {};
+
   bool _encerrado = false;
+  Future<void>? _encerramento;
 
   SincronizadorPlaylist({
     CarregadorPlaylist? carregador,
@@ -58,6 +63,23 @@ class SincronizadorPlaylist {
         _banco = banco ?? BancoDados(),
         _carregadorProprio = carregador == null,
         _bancoProprio = banco == null;
+
+  /// Registra uma importação para impedir que os recursos
+  /// sejam liberados enquanto ela ainda estiver executando.
+  Future<int> _registrarImportacao(Future<int> importacao) {
+    _importacoesAtivas.add(importacao);
+
+    importacao.then<void>(
+      (_) {
+        _importacoesAtivas.remove(importacao);
+      },
+      onError: (Object erro, StackTrace pilha) {
+        _importacoesAtivas.remove(importacao);
+      },
+    );
+
+    return importacao;
+  }
 
   /// Reserva o bloqueio exclusivo de um provedor.
   Future<Future<void> Function()> _reservarTrava(
@@ -108,13 +130,17 @@ class SincronizadorPlaylist {
         provedorId: provedorId,
       );
 
-      return await _executarImportacao(
-        endereco: endereco,
-        provedorId: provedorId,
-        tamanhoLote: tamanhoLote,
-        catalogoId: catalogoId,
-        aoSalvar: aoSalvar,
+      final importacao = _registrarImportacao(
+        _executarImportacao(
+          endereco: endereco,
+          provedorId: provedorId,
+          tamanhoLote: tamanhoLote,
+          catalogoId: catalogoId,
+          aoSalvar: aoSalvar,
+        ),
       );
+
+      return await importacao;
     } finally {
       await liberarTrava();
     }
@@ -144,13 +170,15 @@ class SincronizadorPlaylist {
 
     final primeiroLote = Completer<void>();
 
-    final conclusao = _executarImportacao(
-      endereco: endereco,
-      provedorId: provedorId,
-      tamanhoLote: tamanhoLote,
-      catalogoId: catalogoId,
-      aoSalvar: aoSalvar,
-      primeiroLote: primeiroLote,
+    final conclusao = _registrarImportacao(
+      _executarImportacao(
+        endereco: endereco,
+        provedorId: provedorId,
+        tamanhoLote: tamanhoLote,
+        catalogoId: catalogoId,
+        aoSalvar: aoSalvar,
+        primeiroLote: primeiroLote,
+      ),
     );
 
     // Mantém a trava até a importação terminar.
@@ -298,11 +326,28 @@ class SincronizadorPlaylist {
     }
   }
 
-  /// Libera somente os recursos criados por esta classe.
-  Future<void> dispose() async {
-    if (_encerrado) return;
+  /// Encerra somente depois que todas as importações
+  /// desta instância terminarem.
+  Future<void> dispose() {
+    return _encerramento ??= _encerrar();
+  }
 
+  Future<void> _encerrar() async {
     _encerrado = true;
+
+    final importacoes = _importacoesAtivas.toList();
+
+    if (importacoes.isNotEmpty) {
+      await Future.wait(
+        importacoes.map((importacao) async {
+          try {
+            await importacao;
+          } catch (_) {
+            // A importação já trata e propaga seu próprio erro.
+          }
+        }),
+      );
+    }
 
     if (_carregadorProprio) {
       _carregador.dispose();
