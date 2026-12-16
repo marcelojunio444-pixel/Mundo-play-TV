@@ -132,6 +132,10 @@ class AuditorBrutoPlaylist {
     String? erroStackTrace;
     int? linhaErro;
 
+    String? erroFinalizacaoTipo;
+    String? erroFinalizacaoMensagem;
+    String? erroFinalizacaoStackTrace;
+
     String? urlRespostaFinal;
     String? contentType;
     String? charset;
@@ -146,6 +150,28 @@ class AuditorBrutoPlaylist {
     String? linhaExtinf;
     int? numeroLinhaExtinf;
 
+    /// Registra a primeira falha sem permitir que uma falha
+    /// posterior de finalização apague o diagnóstico original.
+    void registrarFalha(
+      Object erro,
+      StackTrace stackTrace, {
+      required String etapaFalha,
+    }) {
+      status = 'interrompida';
+
+      if (erroTipo == null) {
+        erroTipo = erro.runtimeType.toString();
+        erroMensagem = erro.toString();
+        erroStackTrace = stackTrace.toString();
+        etapa = etapaFalha;
+        linhaErro ??= linhasLidas;
+      } else {
+        erroFinalizacaoTipo ??= erro.runtimeType.toString();
+        erroFinalizacaoMensagem ??= erro.toString();
+        erroFinalizacaoStackTrace ??= stackTrace.toString();
+      }
+    }
+
     Future<void> atualizarResumo() async {
       final arquivo = arquivoResumo;
 
@@ -154,12 +180,13 @@ class AuditorBrutoPlaylist {
       }
 
       final resumo = <String, dynamic>{
-        'versao': 5,
+        'versao': 6,
         'identificador': identificador,
         'inicio_utc': agora.toIso8601String(),
         'atualizacao_utc':
             DateTime.now().toUtc().toIso8601String(),
-        'duracao_segundos': cronometro.elapsed.inMilliseconds / 1000,
+        'duracao_segundos':
+            cronometro.elapsed.inMilliseconds / 1000,
         'duracao_maxima_segundos': duracaoMaxima.inSeconds,
         'limite_inatividade_segundos': tempoLimite.inSeconds,
 
@@ -184,6 +211,11 @@ class AuditorBrutoPlaylist {
         'erro_mensagem': erroMensagem,
         'erro_stack_trace': erroStackTrace,
 
+        'erro_finalizacao_tipo': erroFinalizacaoTipo,
+        'erro_finalizacao_mensagem': erroFinalizacaoMensagem,
+        'erro_finalizacao_stack_trace':
+            erroFinalizacaoStackTrace,
+
         'grupos': grupos,
         'atributos_encontrados': atributosEncontrados,
         'protocolos_encontrados': protocolosEncontrados,
@@ -200,11 +232,29 @@ class AuditorBrutoPlaylist {
                 'credenciais e informações de acesso do provedor.',
       };
 
-      await arquivo.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(resumo),
-        encoding: utf8,
-        flush: true,
-      );
+      // Grava primeiro em arquivo temporário. O arquivo de resumo
+      // anterior só é substituído depois que a nova gravação termina.
+      final temporario = File('${arquivo.path}.tmp');
+
+      try {
+        await temporario.writeAsString(
+          const JsonEncoder.withIndent('  ').convert(resumo),
+          encoding: utf8,
+          flush: true,
+        );
+
+        // No Android, rename no mesmo diretório substitui o destino
+        // atomicamente, evitando deixar um resumo parcialmente escrito.
+        await temporario.rename(arquivo.path);
+      } finally {
+        if (await temporario.exists()) {
+          try {
+            await temporario.delete();
+          } catch (_) {
+            // A falha de limpeza não deve apagar o erro principal.
+          }
+        }
+      }
     }
 
     try {
@@ -302,8 +352,8 @@ class AuditorBrutoPlaylist {
               : const Utf8Decoder(allowMalformed: true);
 
       etapa = 'recebimento';
-
       status = 'recebendo';
+
       await atualizarResumo();
 
       final linhas = resposta.stream
@@ -468,13 +518,10 @@ class AuditorBrutoPlaylist {
             'numero_registro': totalRegistros + 1,
             'linha_extinf': linhaExtinfAtual,
             'linha_url': linhasLidas,
-
             'extinf_original': extinf,
             'nome': nome,
             'grupo': grupo,
-
             'atributos': atributos,
-
             'protocolo': protocolo,
             'url_original': linha,
           };
@@ -491,9 +538,11 @@ class AuditorBrutoPlaylist {
 
             registrosDesdeGravacao = 0;
 
-            etapa = 'atualizacao_relatorio';
+            etapa = 'gravacao_resumo';
             await atualizarResumo();
 
+            etapa = 'recebimento';
+          } else {
             etapa = 'recebimento';
           }
         }
@@ -502,6 +551,8 @@ class AuditorBrutoPlaylist {
           registrosInvalidos++;
         }
       } finally {
+        // O cancelamento também é tentado quando moveNext sofre timeout.
+        // O erro de cancelamento será tratado pelo catch externo.
         await iterador.cancel();
       }
 
@@ -512,46 +563,67 @@ class AuditorBrutoPlaylist {
       etapa = 'finalizacao';
       linhaErro = null;
     } catch (erro, stackTrace) {
-      status = 'interrompida';
+      final etapaDaFalha = erro is TimeoutException &&
+              cronometro.elapsed >= duracaoMaxima
+          ? 'limite_duracao'
+          : etapa;
 
-      erroTipo = erro.runtimeType.toString();
-      erroMensagem = erro.toString();
-      erroStackTrace = stackTrace.toString();
-
-      linhaErro = linhaErro ?? linhasLidas;
-
-      if (erro is TimeoutException &&
-          cronometro.elapsed >= duracaoMaxima) {
-        etapa = 'limite_duracao';
-      }
+      registrarFalha(
+        erro,
+        stackTrace,
+        etapaFalha: etapaDaFalha,
+      );
     } finally {
-      etapa = 'finalizacao';
-
       final gravadorFinal = gravador;
 
       if (gravadorFinal != null) {
+        // Flush e close são tentados separadamente. Assim, uma falha
+        // no flush não impede a tentativa de fechar o arquivo.
         try {
           await gravadorFinal.flush();
+        } catch (erro, stackTrace) {
+          registrarFalha(
+            erro,
+            stackTrace,
+            etapaFalha: 'fechamento_arquivo_flush',
+          );
+        }
+
+        try {
           await gravadorFinal.close();
         } catch (erro, stackTrace) {
-          status = 'interrompida';
-          erroTipo ??= erro.runtimeType.toString();
-          erroMensagem ??= erro.toString();
-          erroStackTrace ??= stackTrace.toString();
-          etapa = 'fechamento_arquivo';
+          registrarFalha(
+            erro,
+            stackTrace,
+            etapaFalha: 'fechamento_arquivo',
+          );
         }
       }
 
       cronometro.stop();
 
+      // O resumo final só é atualizado depois da tentativa de fechar
+      // o JSONL, para refletir o total efetivamente gravado.
       try {
         await atualizarResumo();
       } catch (erro, stackTrace) {
-        status = 'interrompida';
-        erroTipo ??= erro.runtimeType.toString();
-        erroMensagem ??= erro.toString();
-        erroStackTrace ??= stackTrace.toString();
-        etapa = 'gravacao_resumo';
+        registrarFalha(
+          erro,
+          stackTrace,
+          etapaFalha: 'gravacao_resumo',
+        );
+
+        // Uma segunda tentativa pode registrar a falha no resumo
+        // caso o primeiro erro tenha sido temporário.
+        try {
+          await atualizarResumo();
+        } catch (erroSecundario, stackTraceSecundario) {
+          registrarFalha(
+            erroSecundario,
+            stackTraceSecundario,
+            etapaFalha: 'gravacao_resumo',
+          );
+        }
       }
 
       _auditando = false;
