@@ -117,7 +117,6 @@ class ClassificadorConteudo {
     'filmes': CategoriaClassificada.filme,
     'vod': CategoriaClassificada.filme,
     'video on demand': CategoriaClassificada.filme,
-
     'series': CategoriaClassificada.serie,
     'serie': CategoriaClassificada.serie,
     'show': CategoriaClassificada.serie,
@@ -126,7 +125,6 @@ class ClassificadorConteudo {
     'tv shows': CategoriaClassificada.serie,
     'episode': CategoriaClassificada.serie,
     'episodes': CategoriaClassificada.serie,
-
     'live': CategoriaClassificada.canal,
     'live tv': CategoriaClassificada.canal,
     'channel': CategoriaClassificada.canal,
@@ -134,7 +132,6 @@ class ClassificadorConteudo {
     'tv': CategoriaClassificada.canal,
     'canal': CategoriaClassificada.canal,
     'canais': CategoriaClassificada.canal,
-
     'radio': CategoriaClassificada.radio,
     'radios': CategoriaClassificada.radio,
     'web radio': CategoriaClassificada.radio,
@@ -222,6 +219,28 @@ class ClassificadorConteudo {
     ),
   ];
 
+  // Expressões reutilizadas em todos os registros.
+  static final RegExp _separadoresGrupo =
+      RegExp(r'[/|>,;]+');
+
+  static final RegExp _extensaoVideo =
+      RegExp(r'\.(mp4|mkv|avi|mov|m4v)$');
+
+  static final RegExp _extensaoTransmissao =
+      RegExp(r'\.(ts|m3u8)$');
+
+  static final RegExp _extensaoAudio =
+      RegExp(r'\.(mp3|aac|ogg|opus|flac|wav)$');
+
+  static final RegExp _anoLancamento =
+      RegExp(r'\b(19|20)\d{2}\b');
+
+  static final RegExp _acentosECarateres =
+      RegExp(r'[_-]+');
+
+  static final RegExp _espacos =
+      RegExp(r'\s+');
+
   ResultadoClassificacao classificar({
     required String nome,
     required String url,
@@ -257,13 +276,20 @@ class ClassificadorConteudo {
 
     final nomeNormalizado = normalizar(nome);
     final grupoNormalizado = normalizar(grupo);
+
+    // A URL é interpretada uma única vez.
     final uri = Uri.tryParse(url.trim());
+
+    final urlValida = uri != null &&
+        (uri.scheme.toLowerCase() == 'http' ||
+            uri.scheme.toLowerCase() == 'https') &&
+        uri.host.isNotEmpty;
 
     if (nomeNormalizado.isEmpty) {
       alertas.add('Nome do conteúdo ausente.');
     }
 
-    if (url.trim().isEmpty || !_urlValida(url)) {
+    if (url.trim().isEmpty || !urlValida) {
       alertas.add(
         'Endereço não é uma URL HTTP ou HTTPS válida.',
       );
@@ -280,7 +306,7 @@ class ClassificadorConteudo {
 
     // 1. Analisa os grupos informados pelo provedor.
     final partesGrupo = grupoNormalizado
-        .split(RegExp(r'[/|>,;]+'))
+        .split(_separadoresGrupo)
         .map((parte) => parte.trim())
         .where((parte) => parte.isNotEmpty)
         .toList();
@@ -452,53 +478,76 @@ class ClassificadorConteudo {
     // 7. Extensões indicam formato, não categoria.
     final caminho = uri.path.toLowerCase();
 
-    if (RegExp(r'\.(mp4|mkv|avi|mov|m4v)$').hasMatch(caminho)) {
+    if (_extensaoVideo.hasMatch(caminho)) {
       adicionarEvidencia(
         'URL termina com extensão de arquivo de vídeo.',
       );
     }
 
-    if (RegExp(r'\.(ts|m3u8)$').hasMatch(caminho)) {
+    if (_extensaoTransmissao.hasMatch(caminho)) {
       adicionarEvidencia(
         'URL utiliza formato comum em transmissões de mídia.',
       );
     }
 
-    if (RegExp(r'\.(mp3|aac|ogg|opus|flac|wav)$')
-        .hasMatch(caminho)) {
+    if (_extensaoAudio.hasMatch(caminho)) {
       adicionarEvidencia(
         'URL utiliza formato comum de áudio.',
       );
     }
 
     // 8. Ano isolado não comprova que seja um filme.
-    if (RegExp(r'\b(19|20)\d{2}\b').hasMatch(nomeNormalizado)) {
+    if (_anoLancamento.hasMatch(nomeNormalizado)) {
       adicionarEvidencia(
         'Nome contém possível ano de lançamento.',
       );
     }
 
-    // 9. Analisa o resultado das evidências.
-    final ordenadas = pontos.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
+    // 9. Analisa o resultado sem ordenar uma lista.
+    //
+    // A ordem de avaliação mantém a prioridade original:
+    // canal, rádio, filme e série.
+    final categorias = [
+      CategoriaClassificada.canal,
+      CategoriaClassificada.radio,
+      CategoriaClassificada.filme,
+      CategoriaClassificada.serie,
+    ];
 
-    final primeira = ordenadas[0];
-    final segunda = ordenadas[1];
+    var primeiraCategoria = categorias.first;
+    var primeiraPontuacao = -1;
 
-    if (primeira.value == 0) {
+    var segundaPontuacao = 0;
+
+    for (final categoria in categorias) {
+      final pontuacao = pontos[categoria]!;
+
+      if (pontuacao > primeiraPontuacao) {
+        segundaPontuacao = primeiraPontuacao < 0
+            ? 0
+            : primeiraPontuacao;
+
+        primeiraPontuacao = pontuacao;
+        primeiraCategoria = categoria;
+      } else if (pontuacao > segundaPontuacao) {
+        segundaPontuacao = pontuacao;
+      }
+    }
+
+    if (primeiraPontuacao == 0) {
       alertas.add(
         'Não foram encontradas evidências suficientes.',
       );
     }
 
-    if (segunda.value > 0 &&
-        primeira.value - segunda.value < diferencaMinima) {
+    if (segundaPontuacao > 0 &&
+        primeiraPontuacao - segundaPontuacao < diferencaMinima) {
       alertas.add(
         'Existem evidências conflitantes entre categorias.',
       );
     }
 
-    if (primeira.value < pontuacaoMinima) {
+    if (primeiraPontuacao < pontuacaoMinima) {
       alertas.add(
         'Pontuação abaixo do mínimo necessário.',
       );
@@ -520,8 +569,8 @@ class ClassificadorConteudo {
     }
 
     // 10. Calcula o indicador interno de confiança.
-    final confianca = primeira.value /
-        (primeira.value + segunda.value + 1);
+    final confianca = primeiraPontuacao /
+        (primeiraPontuacao + segundaPontuacao + 1);
 
     if (confianca < confiancaMinima) {
       alertas.add(
@@ -542,14 +591,14 @@ class ClassificadorConteudo {
     }
 
     return ResultadoClassificacao(
-      categoria: primeira.key,
+      categoria: primeiraCategoria,
       confianca: confianca,
       evidencias: List.unmodifiable(evidencias),
       alertas: List.unmodifiable(alertas),
-      temporada: primeira.key == CategoriaClassificada.serie
+      temporada: primeiraCategoria == CategoriaClassificada.serie
           ? temporada
           : null,
-      episodio: primeira.key == CategoriaClassificada.serie
+      episodio: primeiraCategoria == CategoriaClassificada.serie
           ? episodio
           : null,
     );
@@ -569,15 +618,6 @@ class ClassificadorConteudo {
     return grupo.startsWith('$conhecido ') ||
         grupo.endsWith(' $conhecido') ||
         grupo.contains(' $conhecido ');
-  }
-
-  bool _urlValida(String valor) {
-    final uri = Uri.tryParse(valor.trim());
-
-    return uri != null &&
-        (uri.scheme.toLowerCase() == 'http' ||
-            uri.scheme.toLowerCase() == 'https') &&
-        uri.host.isNotEmpty;
   }
 
   String normalizar(String valor) {
@@ -607,7 +647,7 @@ class ClassificadorConteudo {
         .replaceAll('û', 'u')
         .replaceAll('ü', 'u')
         .replaceAll('ç', 'c')
-        .replaceAll(RegExp(r'[_-]+'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ');
+        .replaceAll(_acentosECarateres, ' ')
+        .replaceAll(_espacos, ' ');
   }
 }
