@@ -124,7 +124,7 @@ class AuditorPlaylist {
       item.url.trim(),
       item.grupo.trim().toLowerCase(),
       item.tipo.name,
-      item.tvgId?.trim().toLowerCase() ?? '',
+      item.tvgId.trim().toLowerCase(),
     ];
 
     final conteudo = jsonEncode(dados);
