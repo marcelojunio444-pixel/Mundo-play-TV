@@ -5,6 +5,7 @@ import 'package:mundo_play_tv/playlist/carregador_playlist.dart';
 class ResultadoAuditoriaPlaylist {
   final int totalRegistros;
   final int canais;
+  final int radios;
   final int filmes;
   final int series;
   final int naoClassificados;
@@ -13,13 +14,14 @@ class ResultadoAuditoriaPlaylist {
   const ResultadoAuditoriaPlaylist({
     required this.totalRegistros,
     required this.canais,
+    required this.radios,
     required this.filmes,
     required this.series,
     required this.naoClassificados,
     required this.episodios,
   });
 
-  int get totalIdentificado => canais + filmes + series;
+  int get totalIdentificado => canais + radios + filmes + series;
 
   int get totalNaoIdentificado => naoClassificados;
 
@@ -27,6 +29,7 @@ class ResultadoAuditoriaPlaylist {
     return {
       'total_registros': totalRegistros,
       'canais': canais,
+      'radios': radios,
       'filmes': filmes,
       'series': series,
       'nao_classificados': naoClassificados,
@@ -68,6 +71,7 @@ class AuditorPlaylist {
 
     try {
       int canais = 0;
+      int radios = 0;
       int filmes = 0;
       int series = 0;
       int naoClassificados = 0;
@@ -83,6 +87,10 @@ class AuditorPlaylist {
         switch (item.tipo) {
           case TipoConteudo.canal:
             canais++;
+            break;
+
+          case TipoConteudo.radio:
+            radios++;
             break;
 
           case TipoConteudo.filme:
@@ -111,6 +119,7 @@ class AuditorPlaylist {
       }
 
       final total = canais +
+          radios +
           filmes +
           series +
           naoClassificados;
@@ -118,6 +127,7 @@ class AuditorPlaylist {
       return ResultadoAuditoriaPlaylist(
         totalRegistros: total,
         canais: canais,
+        radios: radios,
         filmes: filmes,
         series: series,
         naoClassificados: naoClassificados,
