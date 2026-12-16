@@ -225,6 +225,7 @@ class CarregadorPlaylist {
 
         final itens = <ItemPlaylist>[
           ...resultado.canais,
+          ...resultado.radios,
           ...resultado.filmes,
           ...resultado.series,
           ...resultado.naoClassificados,
