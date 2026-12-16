@@ -187,9 +187,6 @@ class CarregadorPlaylist {
         }
 
         if (linha.startsWith('#EXTINF:')) {
-          // Um EXTINF anterior sem URL representa apenas
-          // um registro incompleto. Não deve interromper
-          // a leitura dos milhares de registros seguintes.
           if (linhaExtinf != null) {
             registrosIgnorados++;
           }
@@ -198,7 +195,6 @@ class CarregadorPlaylist {
           continue;
         }
 
-        // Ignora cabeçalhos, comentários e outras diretivas.
         if (linha.startsWith('#')) {
           continue;
         }
@@ -208,41 +204,26 @@ class CarregadorPlaylist {
         }
 
         final extinfAtual = linhaExtinf;
-
-        // Limpa o registro pendente antes de analisá-lo.
-        // Assim, um registro inválido não contamina o próximo.
         linhaExtinf = null;
 
-        final resultado = _analisador.analisar(
-          '$extinfAtual\n$linha',
+        // Analisa diretamente um registro.
+        // Evita criar ResultadoAnalisePlaylist e listas
+        // temporárias para cada conteúdo da playlist.
+        final item = _analisador.analisarRegistro(
+          extinfAtual,
+          linha,
         );
 
-        if (resultado.linhasInvalidas > 0 ||
-            resultado.total != 1) {
-          registrosIgnorados++;
-          continue;
-        }
-
-        final itens = <ItemPlaylist>[
-          ...resultado.canais,
-          ...resultado.radios,
-          ...resultado.filmes,
-          ...resultado.series,
-          ...resultado.naoClassificados,
-        ];
-
-        if (itens.length != 1) {
+        if (item == null) {
           registrosIgnorados++;
           continue;
         }
 
         totalProcessado++;
 
-        yield itens.single;
+        yield item;
       }
 
-      // Um último EXTINF sem URL também é descartado
-      // sem invalidar os registros que já foram recebidos.
       if (linhaExtinf != null) {
         registrosIgnorados++;
       }
