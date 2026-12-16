@@ -1,15 +1,22 @@
-
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../banco_dados.dart';
+import '../playlist/auditor_bruto_playlist.dart';
 import '../playlist/sincronizador_playlist.dart';
 import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final bool abrirParaAuditoria;
+
+  const LoginPage({
+    super.key,
+    this.abrirParaAuditoria = false,
+  });
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -53,25 +60,27 @@ class _LoginPageState extends State<LoginPage> {
     bool navegouParaHome = false;
 
     try {
-      final catalogoId = await banco.obterCatalogoAtivoId(
-        provedorId: 'padrao',
-      );
-
-      if (!mounted) return;
-
-      if (catalogoId != null) {
-        navegouParaHome = true;
-
-        await Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => HomePage(
-              catalogoId: catalogoId,
-            ),
-          ),
+      if (!widget.abrirParaAuditoria) {
+        final catalogoId = await banco.obterCatalogoAtivoId(
+          provedorId: 'padrao',
         );
 
-        return;
+        if (!mounted) return;
+
+        if (catalogoId != null) {
+          navegouParaHome = true;
+
+          await Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (_) => HomePage(
+                catalogoId: catalogoId,
+              ),
+            ),
+          );
+
+          return;
+        }
       }
 
       await _restaurarDadosAcesso();
@@ -174,6 +183,14 @@ class _LoginPageState extends State<LoginPage> {
     await armazenamentoSeguro.delete(key: chaveM3U);
   }
 
+  bool _validarEnderecoM3U(String endereco) {
+    final uri = Uri.tryParse(endereco);
+
+    return uri != null &&
+        uri.hasAuthority &&
+        (uri.scheme == 'http' || uri.scheme == 'https');
+  }
+
   Future<void> entrar() async {
     if (processando) return;
 
@@ -187,11 +204,7 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
-      final uri = Uri.tryParse(endereco);
-
-      if (uri == null ||
-          !uri.hasAuthority ||
-          (uri.scheme != 'http' && uri.scheme != 'https')) {
+      if (!_validarEnderecoM3U(endereco)) {
         mostrarMensagem(
           'Informe uma URL M3U válida, iniciando com http:// ou https://.',
         );
@@ -230,6 +243,74 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } finally {
+      if (mounted) {
+        setState(() {
+          processando = false;
+        });
+      }
+    }
+  }
+
+  Future<void> auditarLista() async {
+    if (processando) return;
+
+    if (!usarM3U) {
+      mostrarMensagem(
+        'Selecione o modo LISTA M3U para realizar a auditoria.',
+      );
+      return;
+    }
+
+    final endereco = m3uController.text.trim();
+
+    if (endereco.isEmpty) {
+      mostrarMensagem(
+        'Informe o endereço da lista M3U.',
+      );
+      return;
+    }
+
+    if (!_validarEnderecoM3U(endereco)) {
+      mostrarMensagem(
+        'Informe uma URL M3U válida, iniciando com http:// ou https://.',
+      );
+      return;
+    }
+
+    setState(() {
+      processando = true;
+    });
+
+    final auditor = AuditorBrutoPlaylist();
+
+    try {
+      final documentos = await getApplicationDocumentsDirectory();
+
+      final diretorioAuditorias = Directory(
+        '${documentos.path}${Platform.pathSeparator}auditorias',
+      );
+
+      final resultado = await auditor.auditar(
+        endereco: endereco,
+        diretorio: diretorioAuditorias,
+      );
+
+      if (!mounted) return;
+
+      mostrarMensagem(
+        'Auditoria ${resultado.status}: '
+        '${resultado.totalRegistros} registros. '
+        'Relatórios salvos em ${resultado.diretorio}',
+      );
+    } catch (erro) {
+      if (mounted) {
+        mostrarMensagem(
+          'Não foi possível executar a auditoria: $erro',
+        );
+      }
+    } finally {
+      auditor.dispose();
+
       if (mounted) {
         setState(() {
           processando = false;
@@ -297,6 +378,7 @@ class _LoginPageState extends State<LoginPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(mensagem),
+        duration: const Duration(seconds: 6),
       ),
     );
   }
@@ -510,6 +592,33 @@ class _LoginPageState extends State<LoginPage> {
                     ),
             ),
           ),
+          if (usarM3U) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: processando ? null : auditarLista,
+                icon: const Icon(
+                  Icons.fact_check_outlined,
+                  color: verde,
+                ),
+                label: const Text(
+                  'AUDITAR LISTA',
+                  style: TextStyle(
+                    color: verde,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: verde),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 18),
           const Text(
             'Não fornecemos listas ou credenciais. Utilize os dados do seu provedor.',
