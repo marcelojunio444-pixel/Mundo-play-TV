@@ -147,7 +147,9 @@ class AuditorBrutoPlaylist {
         'observacao':
             'Auditoria bruta. Nenhuma classificação foi aplicada.',
         'seguranca':
-            'Credenciais conhecidas são mascaradas nos campos tratados.',
+            'Credenciais conhecidas são mascaradas nos campos tratados. '
+                'A sanitizacao nao garante detectar todos os formatos '
+                'possiveis de credenciais.',
       };
 
       await arquivo.writeAsString(
@@ -204,11 +206,13 @@ class AuditorBrutoPlaylist {
             .send(requisicao)
             .timeout(tempoLimite);
 
+        codigoHttp = resposta.statusCode;
+
         if (resposta.statusCode < 200 ||
             resposta.statusCode >= 300) {
-          codigoHttp = resposta.statusCode;
-
-          await resposta.stream.drain<void>();
+          await resposta.stream
+              .timeout(tempoLimite)
+              .drain<void>();
 
           throw HttpException(
             'Resposta HTTP ${resposta.statusCode}.',
@@ -220,7 +224,9 @@ class AuditorBrutoPlaylist {
 
         if (contentType.contains('text/html') ||
             contentType.contains('application/xhtml')) {
-          await resposta.stream.drain<void>();
+          await resposta.stream
+              .timeout(tempoLimite)
+              .drain<void>();
 
           throw const FormatException(
             'O servidor respondeu HTML em vez de uma playlist.',
@@ -232,11 +238,12 @@ class AuditorBrutoPlaylist {
           caseSensitive: false,
         ).firstMatch(contentType)?.group(1)?.toLowerCase();
 
-        final decoder = charset == 'iso-8859-1' ||
-                charset == 'latin1' ||
-                charset == 'latin-1'
-            ? latin1.decoder
-            : utf8.decoder;
+        final StreamTransformer<List<int>, String> decoder =
+            charset == 'iso-8859-1' ||
+                    charset == 'latin1' ||
+                    charset == 'latin-1'
+                ? latin1.decoder
+                : const Utf8Decoder(allowMalformed: true);
 
         status = 'recebendo';
         await atualizarResumo();
@@ -277,16 +284,22 @@ class AuditorBrutoPlaylist {
             continue;
           }
 
-          if (linhaExtinf == null) {
+          final extinf = linhaExtinf;
+
+          if (extinf == null) {
             registrosInvalidos++;
             continue;
           }
 
-          final extinf = linhaExtinf!;
-          final linhaExtinfAtual = numeroLinhaExtinf!;
+          final linhaExtinfAtual = numeroLinhaExtinf;
 
           linhaExtinf = null;
           numeroLinhaExtinf = null;
+
+          if (linhaExtinfAtual == null) {
+            registrosInvalidos++;
+            continue;
+          }
 
           final urlConteudo = Uri.tryParse(linha);
 
@@ -371,16 +384,18 @@ class AuditorBrutoPlaylist {
         erroTipo = erro.runtimeType.toString();
       }
     } finally {
-      if (gravador != null) {
+      final gravadorFinal = gravador;
+
+      if (gravadorFinal != null) {
         try {
-          await gravador.flush();
-          await gravador.close();
+          await gravadorFinal.flush();
+          await gravadorFinal.close();
         } catch (erro) {
           status = 'interrompida';
           erroTipo ??= erro.runtimeType.toString();
 
           try {
-            await gravador.close();
+            await gravadorFinal.close();
           } catch (_) {}
         }
       }
@@ -423,8 +438,20 @@ class AuditorBrutoPlaylist {
     );
 
     for (final match in regex.allMatches(cabecalho)) {
-      final chave = match.group(1)!.toLowerCase();
-      var valor = match.group(2)!.trim();
+      final chave = match.group(1);
+
+      if (chave == null) {
+        continue;
+      }
+
+      final valorOriginal = match.group(2);
+
+      if (valorOriginal == null) {
+        continue;
+      }
+
+      final chaveNormalizada = chave.toLowerCase();
+      var valor = valorOriginal.trim();
 
       if (valor.length >= 2 &&
           ((valor.startsWith('"') && valor.endsWith('"')) ||
@@ -432,7 +459,7 @@ class AuditorBrutoPlaylist {
         valor = valor.substring(1, valor.length - 1);
       }
 
-      atributos[chave] = valor;
+      atributos[chaveNormalizada] = valor;
     }
 
     return atributos;
@@ -466,8 +493,12 @@ class AuditorBrutoPlaylist {
     );
 
     return linha.replaceAllMapped(regex, (match) {
-      final chave = match.group(1)!;
-      final valorOriginal = match.group(2)!;
+      final chave = match.group(1);
+      final valorOriginal = match.group(2);
+
+      if (chave == null || valorOriginal == null) {
+        return match.group(0) ?? '';
+      }
 
       final aspas = valorOriginal.startsWith('"')
           ? '"'
@@ -493,7 +524,7 @@ class AuditorBrutoPlaylist {
         return '$chave=$aspas$urlSegura$aspas';
       }
 
-      return match.group(0)!;
+      return match.group(0) ?? '';
     });
   }
 
@@ -502,7 +533,7 @@ class AuditorBrutoPlaylist {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
-    const nomesSensíveis = {
+    const nomesSensiveis = {
       'password',
       'passwd',
       'pass',
@@ -519,7 +550,7 @@ class AuditorBrutoPlaylist {
       'login',
     };
 
-    if (nomesSensíveis.contains(normalizada)) {
+    if (nomesSensiveis.contains(normalizada)) {
       return true;
     }
 
@@ -537,16 +568,18 @@ class AuditorBrutoPlaylist {
         !uri.hasAuthority ||
         uri.host.isEmpty ||
         !_esquemasPermitidos.contains(uri.scheme.toLowerCase())) {
-      return '[URL NÃO VALIDADA]';
+      return '[URL NAO VALIDADA]';
     }
 
     final parametros = <String, dynamic>{};
 
     for (final entrada in uri.queryParametersAll.entries) {
-      parametros[entrada.key] =
-          _atributoSensivel(entrada.key)
-              ? '[REMOVIDO]'
-              : entrada.value;
+      parametros[entrada.key] = _atributoSensivel(entrada.key)
+          ? List<String>.filled(
+              entrada.value.length,
+              '[REMOVIDO]',
+            )
+          : entrada.value;
     }
 
     final partes = uri.pathSegments.toList();
