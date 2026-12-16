@@ -32,26 +32,41 @@ class BancoDados {
     'episodio',
   ];
 
-  Database? _database;
-  Future<Database>? _abertura;
+  // Todas as instâncias de BancoDados compartilham
+  // a mesma conexão e a mesma operação de abertura.
+  static Database? _database;
+  static Future<Database>? _abertura;
 
-  /// Abre o banco local ou reutiliza a conexão existente.
+  /// Abre o banco local ou reutiliza a conexão compartilhada.
   Future<Database> get database async {
-    if (_database != null && _database!.isOpen) {
-      return _database!;
+    final existente = _database;
+
+    if (existente != null && existente.isOpen) {
+      return existente;
     }
 
-    _abertura ??= _abrirBanco();
+    final abertura = _abertura ??= _abrirBanco();
 
     try {
-      _database = await _abertura!;
-      return _database!;
-    } finally {
-      _abertura = null;
+      final db = await abertura;
+
+      _database = db;
+
+      if (identical(_abertura, abertura)) {
+        _abertura = null;
+      }
+
+      return db;
+    } catch (_) {
+      if (identical(_abertura, abertura)) {
+        _abertura = null;
+      }
+
+      rethrow;
     }
   }
 
-  Future<Database> _abrirBanco() async {
+  static Future<Database> _abrirBanco() async {
     final diretorio = await getDatabasesPath();
     final caminho = p.join(diretorio, _nomeBanco);
 
@@ -77,7 +92,7 @@ class BancoDados {
     );
   }
 
-  Future<void> _criarEstrutura(DatabaseExecutor db) async {
+  static Future<void> _criarEstrutura(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE $_tabelaCatalogos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,8 +132,7 @@ class BancoDados {
     await _criarIndiceStatus(db);
   }
 
-  /// Cria os índices que não dependem da coluna status.
-  Future<void> _criarIndices(DatabaseExecutor db) async {
+  static Future<void> _criarIndices(DatabaseExecutor db) async {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS indice_playlist_tipo
       ON $_tabela (catalogo_id, tipo)
@@ -140,16 +154,14 @@ class BancoDados {
     ''');
   }
 
-  /// Cria o índice somente depois que a coluna status existe.
-  Future<void> _criarIndiceStatus(DatabaseExecutor db) async {
+  static Future<void> _criarIndiceStatus(DatabaseExecutor db) async {
     await db.execute('''
       CREATE INDEX IF NOT EXISTS indice_catalogos_status
       ON $_tabelaCatalogos (provedor_id, status)
     ''');
   }
 
-  /// Migra a estrutura antiga sem descartar os conteúdos existentes.
-  Future<void> _migrarParaVersao2(Database db) async {
+  static Future<void> _migrarParaVersao2(Database db) async {
     await db.transaction((txn) async {
       await txn.execute('''
         ALTER TABLE $_tabela
@@ -263,14 +275,11 @@ class BancoDados {
 
       await txn.execute('DROP TABLE itens_playlist_antiga');
 
-      // A tabela ainda não possui a coluna status.
-      // Portanto, aqui criamos somente os índices compatíveis.
       await _criarIndices(txn);
     });
   }
 
-  /// Adiciona o estado do catálogo sem apagar registros.
-  Future<void> _migrarParaVersao3(Database db) async {
+  static Future<void> _migrarParaVersao3(Database db) async {
     await db.execute('''
       ALTER TABLE $_tabelaCatalogos
       ADD COLUMN status TEXT NOT NULL
@@ -285,12 +294,10 @@ class BancoDados {
       END
     ''');
 
-    // A coluna já existe. Agora é seguro criar o índice.
     await _criarIndiceStatus(db);
   }
 
-  /// Preserva metadados alternativos sem duplicar a URL.
-  Future<void> _migrarParaVersao4(Database db) async {
+  static Future<void> _migrarParaVersao4(Database db) async {
     await db.execute('''
       ALTER TABLE $_tabela
       ADD COLUMN metadados_alternativos TEXT NOT NULL
@@ -298,8 +305,6 @@ class BancoDados {
     ''');
   }
 
-  /// Inicia uma nova versão temporária do catálogo.
-  /// O catálogo ativo anterior permanece intacto.
   Future<int> iniciarCatalogo({
     String provedorId = 'padrao',
   }) async {
@@ -337,7 +342,6 @@ class BancoDados {
     });
   }
 
-  /// Converte um item do analisador em registro SQLite.
   Map<String, Object?> _converterItem(
     ItemPlaylist item,
     String provedorId,
@@ -408,10 +412,6 @@ class BancoDados {
     return jsonEncode(metadados);
   }
 
-  /// Mescla informações novas sem substituir dados existentes.
-  ///
-  /// Campos vazios podem ser preenchidos.
-  /// Conflitos são guardados em metadados_alternativos.
   Future<void> _mesclarRegistroExistente(
     DatabaseExecutor txn,
     Map<String, Object?> existente,
@@ -524,13 +524,6 @@ class BancoDados {
     );
   }
 
-  /// Salva conteúdos em lotes.
-  ///
-  /// A URL identifica um registro dentro do catálogo.
-  /// Metadados divergentes são preservados separadamente.
-  ///
-  /// O retorno continua representando a quantidade de entradas
-  /// processadas, mantendo compatibilidade com o sincronizador.
   Future<int> salvarLote(
     List<ItemPlaylist> itens, {
     String provedorId = 'padrao',
@@ -594,10 +587,9 @@ class BancoDados {
             .toSet()
             .toList();
 
-        final registrosPorUrl = <String, Map<String, Object?>>{};
+        final registrosPorUrl =
+            <String, Map<String, Object?>>{};
 
-        // SQLite possui limite de parâmetros em consultas IN.
-        // O lote padrão de 500 permanece abaixo desse limite.
         if (urls.isNotEmpty) {
           final marcadores =
               List.filled(urls.length, '?').join(', ');
@@ -646,7 +638,6 @@ class BancoDados {
                 'id': id,
               };
             } else {
-              // Proteção adicional para uma eventual colisão.
               final encontrados = await txn.query(
                 _tabela,
                 where: '''
@@ -681,7 +672,6 @@ class BancoDados {
     return itens.length;
   }
 
-  /// Retorna o ID do catálogo atualmente ativo.
   Future<int?> obterCatalogoAtivoId({
     String provedorId = 'padrao',
   }) async {
@@ -700,8 +690,6 @@ class BancoDados {
     return resultado.first['id'] as int;
   }
 
-  /// Ativa a nova versão e remove versões anteriores
-  /// somente depois que a importação termina com sucesso.
   Future<void> ativarCatalogo({
     required String provedorId,
     required int catalogoId,
@@ -786,7 +774,6 @@ class BancoDados {
     });
   }
 
-  /// Descarta uma versão temporária sem afetar o catálogo ativo.
   Future<void> descartarCatalogo({
     required String provedorId,
     required int catalogoId,
@@ -824,7 +811,6 @@ class BancoDados {
     });
   }
 
-  /// Consulta uma página do catálogo ativo.
   Future<List<Map<String, Object?>>> buscarPagina({
     String provedorId = 'padrao',
     String? tipo,
@@ -850,7 +836,6 @@ class BancoDados {
     );
   }
 
-  /// Consulta uma página de qualquer catálogo identificado.
   Future<List<Map<String, Object?>>> buscarPaginaCatalogo({
     required int catalogoId,
     String provedorId = 'padrao',
@@ -901,7 +886,6 @@ class BancoDados {
     );
   }
 
-  /// Conta conteúdos do catálogo ativo.
   Future<int> contarItens({
     String provedorId = 'padrao',
     String? tipo,
@@ -919,8 +903,6 @@ class BancoDados {
     );
   }
 
-  /// Conta conteúdos de um catálogo específico,
-  /// inclusive quando ele ainda está sendo importado.
   Future<int> contarItensCatalogo({
     required int catalogoId,
     String provedorId = 'padrao',
@@ -955,7 +937,6 @@ class BancoDados {
     return Sqflite.firstIntValue(resultado) ?? 0;
   }
 
-  /// Remove todas as versões do provedor informado.
   Future<int> limparCatalogo({
     String provedorId = 'padrao',
   }) async {
@@ -991,14 +972,10 @@ class BancoDados {
     });
   }
 
-  /// Fecha a conexão com o banco.
+  /// A conexão é compartilhada pelo aplicativo.
+  /// Uma tela não pode fechá-la ao ser descartada.
   Future<void> fechar() async {
-    final db = _database;
-
-    _database = null;
-
-    if (db != null && db.isOpen) {
-      await db.close();
-    }
+    // Intencionalmente vazio.
+    // Não fechar a conexão compartilhada aqui.
   }
 }
