@@ -235,15 +235,6 @@ class _PlayerPageState extends State<PlayerPage> {
     await _definirTelaCheia(!_telaCheia);
   }
 
-  Future<bool> _aoVoltar() async {
-    if (_telaCheia) {
-      await _definirTelaCheia(false);
-      return false;
-    }
-
-    return true;
-  }
-
   String _formatarTempo(Duration tempo) {
     final horas = tempo.inHours;
     final minutos = tempo.inMinutes.remainder(60);
@@ -460,8 +451,13 @@ class _PlayerPageState extends State<PlayerPage> {
     final pronto = controller != null &&
         controller.value.isInitialized;
 
-    return WillPopScope(
-      onWillPop: _aoVoltar,
+    return PopScope<Object?>(
+      canPop: !_telaCheia,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _telaCheia) {
+          unawaited(_definirTelaCheia(false));
+        }
+      },
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: _telaCheia

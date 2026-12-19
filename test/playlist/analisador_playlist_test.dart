@@ -1,7 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../lib/playlist/analisador_playlist.dart';
+import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 void main() {
   group('Testes do Analisador de Playlist', () {
