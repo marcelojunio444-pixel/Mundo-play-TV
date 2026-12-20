@@ -1051,6 +1051,36 @@ class _CatalogoPageState extends State<CatalogoPage> {
     }
   }
 
+  Map<String, String> _cabecalhosReproducao(
+    Map<String, Object?> item,
+  ) {
+    final resultado = <String, String>{};
+    try {
+      final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
+      if (bruto is! Map) return resultado;
+      for (final entrada in bruto.entries) {
+        final chave = entrada.key.toString().trim().toLowerCase();
+        final valor = entrada.value?.toString().trim() ?? '';
+        if (valor.isEmpty) continue;
+        final nome = chave.startsWith('http-')
+            ? chave.substring(5)
+            : chave;
+        final canonical = switch (nome) {
+          'user-agent' => 'User-Agent',
+          'referer' || 'referrer' => 'Referer',
+          'origin' => 'Origin',
+          'cookie' => 'Cookie',
+          'authorization' => 'Authorization',
+          _ => '',
+        };
+        if (canonical.isNotEmpty) resultado[canonical] = valor;
+      }
+    } catch (_) {
+      // Cabeçalhos opcionais não bloqueiam a abertura do player.
+    }
+    return resultado;
+  }
+
   Future<void> _abrirItem(Map<String, Object?> item) async {
     final grupo = item['grupo']?.toString().toLowerCase() ?? '';
     final restrito = ['adult', 'xxx', '18+', 'erotico', 'erótico']
@@ -1085,6 +1115,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
             ? List<Map<String, Object?>>.from(itens)
             : const [],
         indiceInicial: itens.indexOf(item),
+        httpHeaders: _cabecalhosReproducao(item),
       ),
     ));
   }
@@ -1213,7 +1244,10 @@ class _CatalogoPageState extends State<CatalogoPage> {
                     Navigator.pop(context);
                     Navigator.push(context, MaterialPageRoute(
                       builder: (_) => PlayerPage(
-                        titulo: nome, url: url, tipo: 'filme',
+                        titulo: nome,
+                        url: url,
+                        tipo: 'filme',
+                        httpHeaders: _cabecalhosReproducao(item),
                       ),
                     ));
                   },
@@ -1289,6 +1323,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
                                   tipo: 'serie',
                                   fila: episodios,
                                   indiceInicial: index,
+                                  httpHeaders: _cabecalhosReproducao(episodio),
                                 ),
                               ));
                             },
