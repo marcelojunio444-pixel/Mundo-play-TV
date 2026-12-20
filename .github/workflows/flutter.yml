@@ -124,7 +124,6 @@ jobs:
 
           python3 <<'PY'
           import pathlib
-          import re
 
           candidates = [
               pathlib.Path("android/app/build.gradle.kts"),
@@ -136,15 +135,14 @@ jobs:
 
           source = gradle.read_text()
           if "androidx.core:core:" not in source:
-              match = re.search(r"dependencies\s*\{", source)
-              if not match:
+              marker = "dependencies {"
+              if marker not in source:
                   raise SystemExit("Bloco dependencies não encontrado.")
-              dependency = (
-                  '    implementation("androidx.core:core:1.13.1")\n'
-                  if gradle.suffix == ".kts"
-                  else "    implementation 'androidx.core:core:1.13.1'\n"
-              )
-              source = source[:match.end()] + "\n" + dependency + source[match.end():]
+              if gradle.suffix == ".kts":
+                  dependency = '\n    implementation("androidx.core:core:1.13.1")'
+              else:
+                  dependency = "\n    implementation 'androidx.core:core:1.13.1'"
+              source = source.replace(marker, marker + dependency, 1)
               gradle.write_text(source)
           PY
 
