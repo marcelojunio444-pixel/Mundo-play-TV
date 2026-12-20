@@ -1667,6 +1667,7 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
         titulo: item['nome']?.toString() ?? 'Conteúdo',
         url: item['url']?.toString() ?? '',
         tipo: item['tipo']?.toString() ?? 'canal',
+        httpHeaders: _cabecalhosReproducao(item),
       ),
     ));
   }
