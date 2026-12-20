@@ -101,13 +101,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'filme', limite: 8),
           banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'serie', limite: 8),
           banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'canal', limite: 4),
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'naoClassificado', limite: 8),
         ],
       );
       final destaques = <Map<String, Object?>>[
         ...resultados[0].map((item) => {...item, '_tipo': 'filme'}),
         ...resultados[1].map((item) => {...item, '_tipo': 'serie'}),
-        if (resultados[0].isEmpty && resultados[1].isEmpty)
+        if (resultados[0].isEmpty && resultados[1].isEmpty && resultados[2].isNotEmpty)
           ...resultados[2].map((item) => {...item, '_tipo': 'canal'}),
+        if (resultados[0].isEmpty && resultados[1].isEmpty && resultados[2].isEmpty)
+          ...resultados[3].map((item) => {...item, '_tipo': 'naoClassificado'}),
       ];
       if (!mounted || versao != _versaoResumo) return;
       setState(() {
@@ -449,6 +452,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'filme' => 'FILME',
       'serie' => 'SÉRIE',
       'canal' => 'TV AO VIVO',
+      'naoClassificado' => 'CONTEÚDO',
       _ => 'DESTAQUE',
     };
     return Container(
