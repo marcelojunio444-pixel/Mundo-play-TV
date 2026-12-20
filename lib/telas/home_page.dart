@@ -1447,7 +1447,6 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
             itemBuilder: (context, index) {
               final item = itens[index];
               final nome = item['nome']?.toString() ?? 'Conteúdo';
-              final url = item['url']?.toString() ?? '';
               final tipo = item['tipo']?.toString() ?? 'canal';
               return ListTile(
                 leading: Icon(
