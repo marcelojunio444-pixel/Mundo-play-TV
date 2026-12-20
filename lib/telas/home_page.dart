@@ -116,8 +116,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         _destaquesReais = destaques;
         _carregandoResumo = false;
+        paginaDestaque = 0;
         possuiRadio = (_contagens['radio'] ?? 0) > 0;
-        if (!possuiRadio) paginaDestaque = 0;
       });
     } catch (_) {
       if (!mounted || versao != _versaoResumo) return;
@@ -1446,7 +1446,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       appBar: AppBar(
         backgroundColor: fundo,
         foregroundColor: Colors.white,
-        title: Text(widget.titulo),
+        title: Text('${widget.titulo} • $totalItens'),
         actions: [
           IconButton(
             tooltip: 'Atualizar lista',
