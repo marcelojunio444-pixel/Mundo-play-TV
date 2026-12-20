@@ -8,7 +8,7 @@ import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 4;
+  static const int _versaoBanco = 5;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -83,6 +83,10 @@ class BancoDados {
 
         if (versaoAntiga < 4) {
           await _migrarParaVersao4(db);
+        }
+
+        if (versaoAntiga < 5) {
+          await _migrarParaVersao5(db);
         }
       },
     );
@@ -299,6 +303,10 @@ class BancoDados {
       ADD COLUMN metadados_alternativos TEXT NOT NULL
       DEFAULT '[]'
     ''');
+  }
+
+  Future<void> _migrarParaVersao5(Database db) async {
+    await _criarIndices(db);
   }
 
   Future<int> iniciarCatalogo({
@@ -664,7 +672,12 @@ class BancoDados {
       });
     }
 
-    return itens.length;
+    // Retorna a quantidade de URLs únicas realmente presentes no catálogo,
+    // não o número bruto de linhas recebidas (a mesma URL pode se repetir).
+    return contarItensCatalogo(
+      catalogoId: idCatalogo,
+      provedorId: provedorId,
+    );
   }
 
   Future<int?> obterCatalogoAtivoId({
@@ -878,6 +891,51 @@ class BancoDados {
       orderBy: 'nome COLLATE NOCASE ASC',
       limit: limite,
       offset: pagina * limite,
+    );
+  }
+
+  /// Paginação por chave (keyset): mantém o custo estável mesmo
+  /// quando o usuário avança milhares de páginas em catálogos grandes.
+  Future<List<Map<String, Object?>>> buscarProximaPaginaCatalogo({
+    required int catalogoId,
+    required int ultimoId,
+    String provedorId = 'padrao',
+    String? tipo,
+    String? grupo,
+    String? pesquisa,
+    int limite = 50,
+  }) async {
+    if (limite <= 0 || ultimoId < 0) {
+      throw ArgumentError('Cursor ou limite inválidos.');
+    }
+
+    final db = await database;
+    final condicoes = <String>[
+      'catalogo_id = ?',
+      'provedor_id = ?',
+      'id > ?',
+    ];
+    final argumentos = <Object?>[catalogoId, provedorId, ultimoId];
+
+    if (tipo != null && tipo.isNotEmpty) {
+      condicoes.add('tipo = ?');
+      argumentos.add(tipo);
+    }
+    if (grupo != null && grupo.isNotEmpty) {
+      condicoes.add('grupo = ?');
+      argumentos.add(grupo);
+    }
+    if (pesquisa != null && pesquisa.trim().isNotEmpty) {
+      condicoes.add('nome LIKE ?');
+      argumentos.add('%${pesquisa.trim()}%');
+    }
+
+    return db.query(
+      _tabela,
+      where: condicoes.join(' AND '),
+      whereArgs: argumentos,
+      orderBy: 'id ASC',
+      limit: limite,
     );
   }
 
