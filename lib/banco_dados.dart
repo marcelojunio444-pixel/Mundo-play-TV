@@ -651,6 +651,7 @@ class BancoDados {
     }
 
     final db = await database;
+    var novosRegistros = 0;
 
     final idCatalogo = catalogoId ??
         await _obterOuCriarCatalogoAtivo(db, provedorId);
@@ -739,6 +740,7 @@ class BancoDados {
             );
 
             if (id != 0) {
+              novosRegistros++;
               registrosPorUrl[url] = {
                 ...recebido,
                 'id': id,
@@ -775,11 +777,10 @@ class BancoDados {
       });
     }
 
-    // Retorna a quantidade real de URLs únicas gravadas.
-    return contarItensCatalogo(
-      catalogoId: idCatalogo,
-      provedorId: provedorId,
-    );
+    // Retorna somente os registros novos deste lote.
+    // A contagem total do catálogo é feita uma única vez ao concluir
+    // a importação; recalculá-la em cada lote degrada listas grandes.
+    return novosRegistros;
   }
 
   Future<int?> obterCatalogoAtivoId({
