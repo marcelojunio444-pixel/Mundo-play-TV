@@ -829,8 +829,19 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
   void pesquisar() {
     pesquisa = pesquisaController.text.trim();
-
     carregarItens(reiniciar: true);
+  }
+
+  void _paginaAnterior() {
+    if (pagina <= 0 || carregando) return;
+    setState(() => pagina--);
+    carregarItens();
+  }
+
+  void _proximaPagina() {
+    if (!temMais || carregando) return;
+    setState(() => pagina++);
+    carregarItens();
   }
 
   IconData _iconeTipo() {
