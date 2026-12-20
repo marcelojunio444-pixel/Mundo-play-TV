@@ -156,6 +156,7 @@ class CarregadorPlaylist {
           .timeout(tempoLimite);
 
       String? linhaExtinf;
+      final diretivasRegistro = <String, String>{};
 
       int totalProcessado = 0;
       int registrosIgnorados = 0;
@@ -194,10 +195,61 @@ class CarregadorPlaylist {
           }
 
           linhaExtinf = linha;
+          diretivasRegistro.clear();
+          continue;
+        }
+
+        if (linha.startsWith('#EXTGRP:')) {
+          if (linhaExtinf != null) {
+            diretivasRegistro['group-title'] ??=
+                linha.substring('#EXTGRP:'.length).trim();
+          }
+          continue;
+        }
+
+        if (linha.startsWith('#EXTVLCOPT:')) {
+          if (linhaExtinf != null) {
+            final opcao = linha.substring('#EXTVLCOPT:'.length);
+            final separador = opcao.indexOf('=');
+            if (separador > 0) {
+              final chave = opcao.substring(0, separador).trim().toLowerCase();
+              final valor = opcao.substring(separador + 1).trim();
+              if (chave.startsWith('http-') && valor.isNotEmpty) {
+                diretivasRegistro[chave] = valor;
+              } else if (valor.isNotEmpty) {
+                diretivasRegistro['m3u-vlcopt-$chave'] = valor;
+              }
+            }
+          }
+          continue;
+        }
+
+        if (linha.startsWith('#EXTHTTP:')) {
+          if (linhaExtinf != null) {
+            final bruto = linha.substring('#EXTHTTP:'.length).trim();
+            try {
+              final cabecalhos = jsonDecode(bruto);
+              if (cabecalhos is Map) {
+                for (final entrada in cabecalhos.entries) {
+                  final chave = entrada.key.toString().trim().toLowerCase();
+                  final valor = entrada.value?.toString().trim() ?? '';
+                  if (chave.isNotEmpty && valor.isNotEmpty) {
+                    diretivasRegistro['http-$chave'] = valor;
+                  }
+                }
+              }
+            } on FormatException {
+              diretivasRegistro['m3u-exthttp'] = bruto;
+            }
+          }
           continue;
         }
 
         if (linha.startsWith('#')) {
+          if (linhaExtinf != null && linha.startsWith('#KODIPROP:')) {
+            diretivasRegistro['m3u-kodiprop'] =
+                linha.substring('#KODIPROP:'.length).trim();
+          }
           continue;
         }
 
@@ -214,7 +266,9 @@ class CarregadorPlaylist {
         final item = _analisador.analisarRegistro(
           extinfAtual,
           linha,
+          diretivas: Map<String, String>.from(diretivasRegistro),
         );
+        diretivasRegistro.clear();
 
         if (item == null) {
           registrosIgnorados++;
