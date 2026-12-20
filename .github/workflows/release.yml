@@ -1,0 +1,231 @@
+name: Publicar versão assinada do Mundo Play TV
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    name: Compilar e publicar APK assinado
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEY_ALIAS: ${ secrets.ANDROID_KEY_ALIAS }
+      ANDROID_KEYSTORE_PASSWORD: ${ secrets.ANDROID_KEYSTORE_PASSWORD }
+      ANDROID_KEY_PASSWORD: ${ secrets.ANDROID_KEY_PASSWORD }
+      ANDROID_KEYSTORE_PATH: ${ github.workspace }/android/app/release-keystore.jks
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Validar secrets e preparar Android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${ secrets.ANDROID_KEYSTORE_BASE64 }
+        run: |
+          set -euo pipefail
+          for value in ANDROID_KEY_ALIAS ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEYSTORE_BASE64; do
+            if [ -z "$${!value:-}" ]; then
+              echo "::error::Secret obrigatório ausente: $value"
+              exit 1
+            fi
+          done
+
+          flutter create . --platforms=android --org com.mundoplaytv
+
+          python3 <<'PY'
+          import pathlib
+          import re
+
+          candidates = [
+              pathlib.Path("android/app/build.gradle.kts"),
+              pathlib.Path("android/app/build.gradle"),
+          ]
+          gradle = next((path for path in candidates if path.exists()), None)
+          if gradle is None:
+              raise SystemExit("Arquivo Gradle Android não encontrado.")
+
+          source = gradle.read_text()
+          source, ns = re.subn(
+              r'namespace\s*=\s*["\'][^"\']+["\']',
+              'namespace = "com.mundoplaytv"',
+              source,
+              count=1,
+          )
+          source, app = re.subn(
+              r'applicationId\s*=\s*["\'][^"\']+["\']',
+              'applicationId = "com.mundoplaytv"',
+              source,
+              count=1,
+          )
+          if ns != 1 or app != 1:
+              raise SystemExit("Não foi possível fixar applicationId com.mundoplaytv.")
+
+          if "androidx.core:core:" not in source:
+              if gradle.suffix == ".kts":
+                  source += '\ndependencies {\n    implementation("androidx.core:core:1.13.1")\n}\n'
+              else:
+                  source += "\ndependencies {\n    implementation 'androidx.core:core:1.13.1'\n}\n"
+          gradle.write_text(source)
+          PY
+
+          cp android_custom/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt \
+            android/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt
+
+          python3 <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+
+          permission = "android.permission.REQUEST_INSTALL_PACKAGES"
+          if not any(node.get(android + "name") == permission for node in root.findall("uses-permission")):
+              ET.SubElement(root, "uses-permission", {android + "name": permission})
+
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("Elemento application ausente no Manifest.")
+
+          provider_name = "androidx.core.content.FileProvider"
+          if not any(node.get(android + "name") == provider_name for node in app.findall("provider")):
+              provider = ET.SubElement(app, "provider", {
+                  android + "name": provider_name,
+                  android + "authorities": "${applicationId}.fileprovider",
+                  android + "exported": "false",
+                  android + "grantUriPermissions": "true",
+              })
+              ET.SubElement(provider, "meta-data", {
+                  android + "name": "android.support.FILE_PROVIDER_PATHS",
+                  android + "resource": "@xml/mundo_play_tv_file_paths",
+              })
+
+          manifest.write_text(
+              ET.tostring(root, encoding="unicode", xml_declaration=True),
+              encoding="utf-8",
+          )
+          paths = pathlib.Path("android/app/src/main/res/xml/mundo_play_tv_file_paths.xml")
+          paths.parent.mkdir(parents=True, exist_ok=True)
+          paths.write_text("""<?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <files-path name="updates" path="." />
+          </paths>
+          """, encoding="utf-8")
+          PY
+
+          mkdir -p android/app
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          chmod 600 "$ANDROID_KEYSTORE_PATH"
+
+          python3 <<'PY'
+          import pathlib
+          import re
+
+          candidates = [
+              pathlib.Path("android/app/build.gradle.kts"),
+              pathlib.Path("android/app/build.gradle"),
+          ]
+          gradle = next((path for path in candidates if path.exists()), None)
+          source = gradle.read_text()
+          if gradle.suffix == ".kts":
+              config = '''
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH")!!)
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+                  }
+              }
+              '''
+              assignment = 'signingConfig = signingConfigs.getByName("release")'
+          else:
+              config = '''
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              '''
+              assignment = "signingConfig signingConfigs.release"
+
+          if "signingConfigs" not in source:
+              source = source.replace("buildTypes {", config + "\nbuildTypes {", 1)
+          pattern = r'(release\s*\{)'
+          source, count = re.subn(
+              pattern,
+              lambda match: match.group(1) + "\n            " + assignment,
+              source,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Bloco release não encontrado para configurar assinatura.")
+          gradle.write_text(source)
+          PY
+
+      - name: Instalar dependências
+        run: flutter pub get
+
+      - name: Compilar APK universal assinado
+        run: flutter build apk --release
+
+      - name: Preparar manifesto e checksum
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp build/app/outputs/flutter-apk/app-release.apk release/MundoPlayTV.apk
+          HASH="$(sha256sum release/MundoPlayTV.apk | cut -d ' ' -f 1)"
+          python3 - "$HASH" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+
+          hash_value, repository, tag = sys.argv[1:]
+          pubspec = pathlib.Path("pubspec.yaml").read_text()
+          match = re.search(r"^version:\s*([^+\s]+)\+(\d+)\s*$", pubspec, re.M)
+          if not match:
+              raise SystemExit("Versão sem build number válido no pubspec.yaml.")
+          version_name, version_code = match.groups()
+          data = {
+              "versionCode": int(version_code),
+              "versionName": version_name,
+              "apkUrl": f"https://github.com/{repository}/releases/download/{tag}/MundoPlayTV.apk",
+              "sha256": hash_value,
+              "notes": f"Atualização do Mundo Play TV {version_name}.",
+          }
+          pathlib.Path("release/latest.json").write_text(
+              json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Publicar release e manifesto
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Mundo Play TV ${ github.ref_name }
+          generate_release_notes: true
+          files: |
+            release/MundoPlayTV.apk
+            release/latest.json
