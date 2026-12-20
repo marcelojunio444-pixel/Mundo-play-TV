@@ -55,6 +55,38 @@ https://exemplo.com/live/mtv
       expect(resultado.canais.single.tipo, TipoConteudo.canal);
     });
 
+    test('Deve reconhecer grupos de provedores com nomes variados', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="24H DORAMAS",Drama S01E02
+https://exemplo.com/series/drama/episodio.mp4
+#EXTINF:-1 group-title="Longas Metragens",Filme Brasileiro
+https://exemplo.com/vod/filme.mp4
+#EXTINF:-1 group-title="Web Radio FM",Estação Musical
+https://exemplo.com/radio/estacao.aac
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.series.length, 1);
+      expect(resultado.filmes.length, 1);
+      expect(resultado.radios.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('Deve reconhecer formatos alternativos de episódio', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Conteúdo",Minha Série S02 EP 013
+https://exemplo.com/series/minha-serie/episodio.mp4
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.series.single.temporada, 2);
+      expect(resultado.series.single.episodio, 13);
+    });
+
     test('Deve identificar corretamente um filme', () {
       const playlist = '''
 #EXTM3U
