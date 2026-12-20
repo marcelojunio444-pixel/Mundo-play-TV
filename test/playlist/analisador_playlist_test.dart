@@ -312,6 +312,17 @@ https://cdn.exemplo.com/stream/opaque-123
       expect(resultado.naoClassificados, isEmpty);
     });
 
+    test('Deve reconhecer canal quando tvg-id e tvg-name estão presentes sem logo', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="news.br" tvg-name="Canal News" group-title="Entretenimento",Canal News
+https://cdn.exemplo.com/stream/opaque-no-logo
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
     test('MTV com metadados de canal não deve ser classificada como rádio', () {
       const playlist = '''
 #EXTM3U
