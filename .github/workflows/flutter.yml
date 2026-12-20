@@ -136,15 +136,15 @@ jobs:
 
           source = gradle.read_text()
           if "androidx.core:core:" not in source:
-              match = re.search(r"dependencies\\s*\\{", source)
+              match = re.search(r"dependencies\s*\{", source)
               if not match:
                   raise SystemExit("Bloco dependencies não encontrado.")
               dependency = (
-                  '    implementation("androidx.core:core:1.13.1")\\n'
+                  '    implementation("androidx.core:core:1.13.1")\n'
                   if gradle.suffix == ".kts"
-                  else "    implementation 'androidx.core:core:1.13.1'\\n"
+                  else "    implementation 'androidx.core:core:1.13.1'\n"
               )
-              source = source[:match.end()] + "\\n" + dependency + source[match.end():]
+              source = source[:match.end()] + "\n" + dependency + source[match.end():]
               gradle.write_text(source)
           PY
 
