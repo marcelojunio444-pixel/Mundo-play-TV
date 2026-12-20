@@ -856,15 +856,15 @@ class _CatalogoPageState extends State<CatalogoPage> {
       return;
     }
 
-    final base = nome.replaceAll(
-      RegExp('S[0-9]{1,2}[ ]*E[P]?[ ]*[0-9]{1,3}',
-          caseSensitive: false),
-      '',
-    ).trim();
+    final base = nome
+        .replaceAll(RegExp('S[0-9]{1,2}[ ._-]*E[P]?[ ]*[0-9]{1,3}', caseSensitive: false), '')
+        .replaceAll(RegExp('T[0-9]{1,2}[ ._-]*E[P]?[ ]*[0-9]{1,3}', caseSensitive: false), '')
+        .replaceAll(RegExp('[0-9]{1,2}[ ]*[xX][ ]*[0-9]{1,3}'), '')
+        .replaceAll(RegExp('(temporada|season|temp)[ ]*[0-9]{1,2}[ ]*(episodio|episode|ep)[ ]*[0-9]{1,3}', caseSensitive: false), '')
+        .trim();
     final episodios = await banco.buscarEpisodiosSerie(
       catalogoId: catalogoIdAtual!,
       tituloBase: base,
-      grupo: grupo.isEmpty ? null : grupo,
     );
     if (!mounted) return;
 
