@@ -229,6 +229,7 @@ jobs:
             fi
           done
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+          test -s android/app/release-keystore.jks
           chmod 600 android/app/release-keystore.jks
 
       - name: Preparar APK de teste isolado
