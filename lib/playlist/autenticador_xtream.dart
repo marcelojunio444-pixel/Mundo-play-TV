@@ -88,7 +88,7 @@ class AutenticadorXtream {
         },
       );
     } on TimeoutException {
-      throw const TimeoutException(
+      throw TimeoutException(
         'O provedor Xtream demorou demais para responder à autenticação.',
       );
     } on FormatException {
@@ -96,7 +96,7 @@ class AutenticadorXtream {
     } on StateError {
       rethrow;
     } catch (_) {
-      throw const http.ClientException(
+      throw http.ClientException(
         'Não foi possível conectar ao servidor Xtream.',
       );
     }
