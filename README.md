@@ -48,7 +48,7 @@ O workflow `.github/workflows/release.yml` publica versões assinadas quando uma
 
 Antes de criar uma tag de release, atualize `version` em `pubspec.yaml` com um `build number` maior que o da versão instalada (por exemplo, `1.0.2+3`) e envie uma tag correspondente (`v1.0.2`). Cadastre os quatro secrets de assinatura no GitHub antes de publicar.
 
-Sem cadastrar os secrets, a publicação de release falhará intencionalmente. O APK de teste da CI continua independente e usa assinatura de depuração. O teste real de instalação/atualização em celular e Android TV ainda é necessário.
+Sem cadastrar os secrets, a publicação de release falhará intencionalmente. O APK de teste da CI continua independente e usa assinatura de depuração. Para não sobrescrever nem desinstalar a instalação antiga sem conhecer sua assinatura, o novo pacote de release usa o identificador `com.mundoplaytv.next`; a prévia usa `com.mundoplaytv.next.preview`. Assim, o app antigo `com.mundoplaytv` permanece instalado. O banco SQLite não é migrado automaticamente entre identificadores diferentes, então será necessário importar a playlist novamente no novo app. O teste real de instalação/atualização em celular e Android TV ainda é necessário.
 
 ## Pendências conhecidas
 
