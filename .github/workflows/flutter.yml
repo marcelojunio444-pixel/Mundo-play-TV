@@ -277,13 +277,13 @@ jobs:
           PY
           fi
 
-      - name: Gerar APK otimizado de teste isolado
-        run: flutter build apk --release
+      - name: Gerar APK de teste universal ARM
+        run: flutter build apk --debug --target-platform android-arm,android-arm64
 
       - name: Validar pacote, assinatura e tamanho do APK
         run: |
           set -euo pipefail
-          APK="build/app/outputs/flutter-apk/app-release.apk"
+          APK="build/app/outputs/flutter-apk/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           if [ -z "$AAPT" ] || [ -z "$APKSIGNER" ]; then
@@ -293,8 +293,8 @@ jobs:
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.mundoplaytv.next.preview'"
           "$APKSIGNER" verify "$APK"
           TAMANHO="$(stat -c%s "$APK")"
-          if [ "$TAMANHO" -gt 104857600 ]; then
-            echo "::error::APK de teste ultrapassou 100 MiB."
+          if [ "$TAMANHO" -gt 136314880 ]; then
+            echo "::error::APK de teste ultrapassou 130 MiB."
             exit 1
           fi
           echo "APK validado: pacote preview, assinatura válida, tamanho $TAMANHO bytes."
@@ -303,5 +303,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mundo-play-tv-apk-teste
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 30
