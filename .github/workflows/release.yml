@@ -84,6 +84,7 @@ jobs:
           gradle.write_text(source)
           PY
 
+          mkdir -p android/app/src/main/kotlin/com/mundoplaytv
           cp android_custom/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt \
             android/app/src/main/kotlin/com/mundoplaytv/MainActivity.kt
 
