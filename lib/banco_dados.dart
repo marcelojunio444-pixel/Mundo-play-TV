@@ -1023,6 +1023,37 @@ class BancoDados {
     );
   }
 
+  Future<int> contarItensCatalogoFiltrado({
+    required int catalogoId,
+    String provedorId = 'padrao',
+    String? tipo,
+    String? pesquisa,
+  }) async {
+    final db = await database;
+    final condicoes = <String>[
+      'catalogo_id = ?',
+      'provedor_id = ?',
+    ];
+    final argumentos = <Object?>[catalogoId, provedorId];
+    if (tipo != null && tipo.isNotEmpty) {
+      condicoes.add('tipo = ?');
+      argumentos.add(tipo);
+    }
+    if (pesquisa != null && pesquisa.trim().isNotEmpty) {
+      condicoes.add('nome LIKE ?');
+      argumentos.add('%${pesquisa.trim()}%');
+    }
+    final resultado = await db.rawQuery(
+      '''
+      SELECT COUNT(*) AS total
+      FROM $_tabela
+      WHERE ${condicoes.join(' AND ')}
+      ''',
+      argumentos,
+    );
+    return Sqflite.firstIntValue(resultado) ?? 0;
+  }
+
   Future<int> contarItens({
     String provedorId = 'padrao',
     String? tipo,
