@@ -10,12 +10,16 @@ class PlayerPage extends StatefulWidget {
   final String titulo;
   final String url;
   final String tipo;
+  final List<Map<String, Object?>> fila;
+  final int indiceInicial;
 
   const PlayerPage({
     super.key,
     required this.titulo,
     required this.url,
     this.tipo = 'canal',
+    this.fila = const [],
+    this.indiceInicial = 0,
   });
 
   @override
@@ -25,6 +29,10 @@ class PlayerPage extends StatefulWidget {
 class _PlayerPageState extends State<PlayerPage> {
   VideoPlayerController? _controller;
   final BancoDados _banco = BancoDados();
+  late String _urlAtual;
+  late String _tituloAtual;
+  late int _indiceFila;
+  bool _avancandoFila = false;
 
   bool _carregando = true;
   bool _telaCheia = false;
@@ -41,6 +49,9 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _urlAtual = widget.url;
+    _tituloAtual = widget.titulo;
+    _indiceFila = widget.indiceInicial;
     _iniciarPlayer();
   }
 
@@ -48,7 +59,10 @@ class _PlayerPageState extends State<PlayerPage> {
   void didUpdateWidget(covariant PlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.url != widget.url) {
+    if (oldWidget.url != widget.url || oldWidget.titulo != widget.titulo) {
+      _urlAtual = widget.url;
+      _tituloAtual = widget.titulo;
+      _indiceFila = widget.indiceInicial;
       _posicaoEmEdicao = null;
       _iniciarPlayer();
     }
@@ -76,7 +90,7 @@ class _PlayerPageState extends State<PlayerPage> {
     VideoPlayerController? novoController;
 
     try {
-      final uri = Uri.tryParse(widget.url.trim());
+      final uri = Uri.tryParse(_urlAtual.trim());
 
       if (uri == null ||
           !uri.hasAuthority ||
@@ -99,11 +113,12 @@ class _PlayerPageState extends State<PlayerPage> {
       if (!mounted || tentativaAtual != _tentativa) return;
 
       unawaited(_banco.registrarReproducao(
-        url: widget.url,
-        nome: widget.titulo,
+        url: _urlAtual,
+        nome: _tituloAtual,
         tipo: widget.tipo,
       ));
 
+      _avancandoFila = false;
       setState(() {
         _carregando = false;
         _erro = null;
@@ -134,6 +149,12 @@ class _PlayerPageState extends State<PlayerPage> {
 
     final valor = controller.value;
 
+    if (valor.isCompleted && !_avancandoFila &&
+        _indiceFila + 1 < widget.fila.length) {
+      unawaited(_reproduzirProximoEpisodio());
+      return;
+    }
+
     if (valor.hasError && _erro == null) {
       setState(() {
         _erro = valor.errorDescription ??
@@ -141,6 +162,17 @@ class _PlayerPageState extends State<PlayerPage> {
         _carregando = false;
       });
     }
+  }
+
+  Future<void> _reproduzirProximoEpisodio() async {
+    if (_avancandoFila || _indiceFila + 1 >= widget.fila.length) return;
+    _avancandoFila = true;
+    _indiceFila++;
+    final proximo = widget.fila[_indiceFila];
+    _tituloAtual = proximo['nome']?.toString() ?? 'Próximo episódio';
+    _urlAtual = proximo['url']?.toString() ?? '';
+    _posicaoEmEdicao = null;
+    await _iniciarPlayer();
   }
 
   Future<void> _alternarReproducao() async {
@@ -477,7 +509,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 backgroundColor: const Color(0xFF090914),
                 foregroundColor: Colors.white,
                 title: Text(
-                  widget.titulo,
+                  _tituloAtual,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
