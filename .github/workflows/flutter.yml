@@ -271,8 +271,8 @@ jobs:
           PY
           fi
 
-      - name: Gerar APK de teste universal ARM
-        run: flutter build apk --debug --target-platform android-arm,android-arm64
+      - name: Gerar APK de teste ARM64
+        run: flutter build apk --debug --target-platform android-arm64
 
       - name: Validar pacote, assinatura e tamanho do APK
         run: |
