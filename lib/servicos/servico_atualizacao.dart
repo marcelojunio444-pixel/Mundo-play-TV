@@ -50,6 +50,10 @@ class ServicoAtualizacao {
       );
     }
 
+    if (resposta.bodyBytes.length > 64 * 1024) {
+      throw const FormatException('Manifesto de atualização excede o limite.');
+    }
+
     final dados = jsonDecode(resposta.body);
     if (dados is! Map<String, dynamic>) {
       throw const FormatException('Metadados de atualização inválidos.');
@@ -70,7 +74,11 @@ class ServicoAtualizacao {
     }
 
     final uri = Uri.tryParse(apkUrl);
-    if (uri == null || uri.scheme != 'https' || !uri.hasAuthority) {
+    if (codigo <= 0 ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        uri.host != 'github.com' ||
+        !uri.hasAuthority) {
       throw const FormatException('Endereço do APK não é HTTPS válido.');
     }
 
@@ -103,6 +111,14 @@ class ServicoAtualizacao {
       throw HttpException('Falha ao baixar APK: HTTP ${resposta.statusCode}.');
     }
 
+    const limiteBytes = 250 * 1024 * 1024;
+    final tamanhoDeclarado = int.tryParse(
+      resposta.headers['content-length'] ?? '',
+    );
+    if (tamanhoDeclarado != null && tamanhoDeclarado > limiteBytes) {
+      throw const FormatException('O APK excede o limite de tamanho permitido.');
+    }
+
     final diretorio = await getApplicationSupportDirectory();
     final temporario = File('${diretorio.path}/mundo_play_tv_update.apk.part');
     final destino = File('${diretorio.path}/mundo_play_tv_update.apk');
@@ -113,10 +129,20 @@ class ServicoAtualizacao {
     final fluxoHash = StreamController<List<int>>();
     final hashCalculadoFuture = sha256.bind(fluxoHash.stream);
 
+    var bytesRecebidos = 0;
     try {
-      await for (final bloco in resposta.stream) {
+      await for (final bloco in resposta.stream.timeout(
+        const Duration(seconds: 45),
+      )) {
+        bytesRecebidos += bloco.length;
+        if (bytesRecebidos > limiteBytes) {
+          throw const FormatException('O APK excede o limite de tamanho permitido.');
+        }
         arquivoSink.add(bloco);
         fluxoHash.add(bloco);
+      }
+      if (bytesRecebidos == 0) {
+        throw const FormatException('O servidor enviou um APK vazio.');
       }
       await arquivoSink.flush();
       await arquivoSink.close();
