@@ -16,7 +16,9 @@ class ErroCarregamentoPlaylist implements Exception {
 }
 
 class CarregadorPlaylist {
-  static const Duration tempoLimitePadrao = Duration(seconds: 45);
+  // Timeout de inatividade entre blocos recebidos. Não é um limite
+  // para a duração total da importação; listas grandes podem levar minutos.
+  static const Duration tempoLimitePadrao = Duration(minutes: 3);
 
   final http.Client _cliente;
   final bool _clienteProprio;
