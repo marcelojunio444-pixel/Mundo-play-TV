@@ -487,9 +487,17 @@ class ClassificadorConteudo {
     }
 
     // 6. Metadados de programação usados em playlists M3U.
-    // Um campo isolado não define a categoria. A combinação de
-    // identificador, nome e dados de canal fornece evidência suficiente.
-    if (tvgId.trim().isNotEmpty) {
+    // Uma declaração explícita de rádio prevalece sobre os campos
+    // EPG genéricos, que também podem aparecer em listas de áudio.
+    final identificadorRadio =
+        RegExp(r'\b(radio|radios|web radio)\b')
+            .hasMatch(nomeNormalizado);
+    final grupoIndicaRadio = pontos[CategoriaClassificada.radio]! > 0;
+    final possuiSinalRadio = identificadorRadio || grupoIndicaRadio;
+
+    // Um campo isolado não define canal. A combinação de identificador
+    // e nome EPG é forte quando não existe evidência explícita de rádio.
+    if (!possuiSinalRadio && tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         3,
@@ -497,7 +505,7 @@ class ClassificadorConteudo {
       );
     }
 
-    if (tvgName.trim().isNotEmpty) {
+    if (!possuiSinalRadio && tvgName.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         2,
@@ -508,7 +516,7 @@ class ClassificadorConteudo {
     final logo = atributosNormalizados['tvg logo'] ??
         atributosNormalizados['logo'] ??
         '';
-    if (logo.isNotEmpty) {
+    if (!possuiSinalRadio && logo.isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         1,
@@ -520,7 +528,7 @@ class ClassificadorConteudo {
         atributosNormalizados['channel number'] ??
         atributosNormalizados['channel_number'] ??
         '';
-    if (numeroCanal.isNotEmpty) {
+    if (!possuiSinalRadio && numeroCanal.isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         3,
@@ -528,8 +536,6 @@ class ClassificadorConteudo {
       );
     }
 
-    final identificadorRadio = RegExp(r'\b(radio|radios|web radio)\b')
-        .hasMatch(nomeNormalizado);
     if (identificadorRadio) {
       adicionarPontos(
         CategoriaClassificada.radio,
