@@ -42,7 +42,11 @@ A Home verifica a versão publicada ao abrir e quando o aplicativo retorna ao pr
 
 O manifesto de versão fica em `latest.json`. Para liberar uma atualização, é necessário publicar um APK de release com o mesmo identificador de pacote e a mesma chave de assinatura das versões anteriores, atualizar `versionCode`, `versionName`, URL e SHA-256 no manifesto. O APK de teste da CI usa o pacote `.preview` e assinatura de depuração; ele não é uma atualização da instalação de produção.
 
-A chave de release precisa ser criada e preservada fora do repositório. Sem ela, o Android não permite substituir uma instalação assinada por outra chave. O mecanismo de atualização está preparado no código, mas a publicação de releases assinados e o teste de instalação ainda são etapas pendentes.
+A chave de release foi gerada fora do repositório e deve ser guardada pelo responsável pelo projeto. O pacote de configuração contém o keystore e os valores necessários para cadastrar, manualmente, estes GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Nunca faça commit do keystore ou das senhas.
+
+O workflow `.github/workflows/release.yml` publica versões assinadas quando uma tag `v*` é enviada. Ele anexa o APK universal e o manifesto `latest.json`, com SHA-256. O atualizador consulta esse manifesto na release mais recente.
+
+Sem cadastrar os secrets, a publicação de release falhará intencionalmente. O APK de teste da CI continua independente e usa assinatura de depuração. O teste real de instalação/atualização em celular e Android TV ainda é necessário.
 
 ## Pendências conhecidas
 
