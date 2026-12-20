@@ -8,7 +8,7 @@ import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 5;
+  static const int _versaoBanco = 6;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -92,6 +92,10 @@ class BancoDados {
         if (versaoAntiga < 5) {
           await _migrarParaVersao5(db);
         }
+
+        if (versaoAntiga < 6) {
+          await _migrarParaVersao6(db);
+        }
       },
     );
   }
@@ -134,6 +138,7 @@ class BancoDados {
 
     await _criarIndices(db);
     await _criarIndiceStatus(db);
+    await _criarTabelaInteracoes(db);
   }
 
   static Future<void> _criarIndices(DatabaseExecutor db) async {
@@ -311,6 +316,34 @@ class BancoDados {
 
   static Future<void> _migrarParaVersao5(Database db) async {
     await _criarIndices(db);
+  }
+
+  static Future<void> _migrarParaVersao6(Database db) async {
+    await _criarTabelaInteracoes(db);
+  }
+
+  static Future<void> _criarTabelaInteracoes(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS itens_usuario (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provedor_id TEXT NOT NULL,
+        url TEXT NOT NULL,
+        nome TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        favorito INTEGER NOT NULL DEFAULT 0,
+        reproduzido_em INTEGER,
+        reproducoes INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (provedor_id, url)
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_itens_usuario_favoritos
+      ON itens_usuario (provedor_id, favorito, nome)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS indice_itens_usuario_historico
+      ON itens_usuario (provedor_id, reproduzido_em)
+    ''');
   }
 
   Future<int> iniciarCatalogo({
@@ -1033,6 +1066,123 @@ class BancoDados {
     );
 
     return Sqflite.firstIntValue(resultado) ?? 0;
+  }
+
+  Future<bool> alternarFavorito({
+    required String url,
+    required String nome,
+    required String tipo,
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final encontrados = await txn.query(
+        'itens_usuario',
+        columns: ['favorito'],
+        where: 'provedor_id = ? AND url = ?',
+        whereArgs: [provedorId, url],
+        limit: 1,
+      );
+      final novoEstado = encontrados.isEmpty ||
+              encontrados.first['favorito'] != 1
+          ? 1
+          : 0;
+      await txn.rawInsert(
+        '''
+        INSERT INTO itens_usuario (
+          provedor_id, url, nome, tipo, favorito
+        ) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(provedor_id, url) DO UPDATE SET
+          nome = excluded.nome,
+          tipo = excluded.tipo,
+          favorito = excluded.favorito
+        ''',
+        [provedorId, url, nome, tipo, novoEstado],
+      );
+      return novoEstado == 1;
+    });
+  }
+
+  Future<void> registrarReproducao({
+    required String url,
+    required String nome,
+    required String tipo,
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    final agora = DateTime.now().millisecondsSinceEpoch;
+    await db.rawInsert(
+      '''
+      INSERT INTO itens_usuario (
+        provedor_id, url, nome, tipo, reproduzido_em, reproducoes
+      ) VALUES (?, ?, ?, ?, ?, 1)
+      ON CONFLICT(provedor_id, url) DO UPDATE SET
+        nome = excluded.nome,
+        tipo = excluded.tipo,
+        reproduzido_em = excluded.reproduzido_em,
+        reproducoes = itens_usuario.reproducoes + 1
+      ''',
+      [provedorId, url, nome, tipo, agora],
+    );
+  }
+
+  Future<List<Map<String, Object?>>> listarFavoritos({
+    String provedorId = 'padrao',
+    int limite = 200,
+  }) async {
+    final db = await database;
+    return db.rawQuery(
+      '''
+      SELECT i.*
+      FROM itens_usuario u
+      INNER JOIN catalogos_playlist c
+        ON c.provedor_id = u.provedor_id AND c.ativo = 1
+      INNER JOIN itens_playlist i
+        ON i.catalogo_id = c.id AND i.provedor_id = u.provedor_id
+        AND i.url = u.url
+      WHERE u.provedor_id = ? AND u.favorito = 1
+      ORDER BY u.nome COLLATE NOCASE ASC
+      LIMIT ?
+      ''',
+      [provedorId, limite],
+    );
+  }
+
+  Future<List<Map<String, Object?>>> listarHistorico({
+    String provedorId = 'padrao',
+    int limite = 100,
+  }) async {
+    final db = await database;
+    return db.rawQuery(
+      '''
+      SELECT i.*, u.reproduzido_em, u.reproducoes
+      FROM itens_usuario u
+      INNER JOIN catalogos_playlist c
+        ON c.provedor_id = u.provedor_id AND c.ativo = 1
+      INNER JOIN itens_playlist i
+        ON i.catalogo_id = c.id AND i.provedor_id = u.provedor_id
+        AND i.url = u.url
+      WHERE u.provedor_id = ? AND u.reproduzido_em IS NOT NULL
+      ORDER BY u.reproduzido_em DESC
+      LIMIT ?
+      ''',
+      [provedorId, limite],
+    );
+  }
+
+  Future<bool> verificarFavorito({
+    required String url,
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    final resultado = await db.query(
+      'itens_usuario',
+      columns: ['favorito'],
+      where: 'provedor_id = ? AND url = ?',
+      whereArgs: [provedorId, url],
+      limit: 1,
+    );
+    return resultado.isNotEmpty && resultado.first['favorito'] == 1;
   }
 
   Future<int> limparCatalogo({
