@@ -44,7 +44,7 @@ O manifesto de versão fica em `latest.json`. Para liberar uma atualização, é
 
 A chave de release foi gerada fora do repositório e deve ser guardada pelo responsável pelo projeto. O pacote de configuração contém o keystore e os valores necessários para cadastrar, manualmente, estes GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Nunca faça commit do keystore ou das senhas.
 
-O workflow `.github/workflows/release.yml` publica versões assinadas quando uma tag `v*` é enviada. Ele anexa o APK universal e o manifesto `latest.json`, com SHA-256. O atualizador consulta esse manifesto na release mais recente.
+O workflow `.github/workflows/release.yml` publica versões assinadas quando uma tag `v*` é enviada. Ele anexa o APK universal e o manifesto `latest.json`, com SHA-256. O atualizador consulta esse manifesto na release mais recente. O pacote `.preview` não exibe o banner de atualização, pois ele é destinado a teste lado a lado e não deve instalar o pacote de produção por engano.
 
 Antes de criar uma tag de release, atualize `version` em `pubspec.yaml` com um `build number` maior que o da versão instalada (por exemplo, `1.0.3+4`) e envie uma tag correspondente (`v1.0.3`). Cadastre os quatro secrets de assinatura no GitHub antes de publicar.
 
