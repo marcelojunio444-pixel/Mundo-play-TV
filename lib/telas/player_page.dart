@@ -112,11 +112,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
       if (!mounted || tentativaAtual != _tentativa) return;
 
-      unawaited(_banco.registrarReproducao(
-        url: _urlAtual,
-        nome: _tituloAtual,
-        tipo: widget.tipo,
-      ));
+      unawaited(_registrarHistorico());
 
       _avancandoFila = false;
       setState(() {
@@ -137,6 +133,18 @@ class _PlayerPageState extends State<PlayerPage> {
         _carregando = false;
         _erro = 'Não foi possível reproduzir este conteúdo.\n$e';
       });
+    }
+  }
+
+  Future<void> _registrarHistorico() async {
+    try {
+      await _banco.registrarReproducao(
+        url: _urlAtual,
+        nome: _tituloAtual,
+        tipo: widget.tipo,
+      );
+    } catch (_) {
+      // Falha de histórico nunca pode interromper a reprodução.
     }
   }
 
