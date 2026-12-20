@@ -71,7 +71,7 @@ jobs:
           )
           source, app_id_count = re.subn(
               r'applicationId\s*=\s*["\'][^"\']+["\']',
-              'applicationId = "com.mundoplaytv"',
+              'applicationId = "com.mundoplaytv.next"',
               source,
               count=1,
           )
@@ -290,7 +290,7 @@ jobs:
             echo "::error::Ferramentas Android de validação não encontradas."
             exit 1
           fi
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.mundoplaytv.preview'"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.mundoplaytv.next.preview'"
           "$APKSIGNER" verify "$APK"
           TAMANHO="$(stat -c%s "$APK")"
           if [ "$TAMANHO" -gt 104857600 ]; then
