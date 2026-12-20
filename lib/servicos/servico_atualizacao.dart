@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -110,19 +110,19 @@ class ServicoAtualizacao {
     if (await temporario.exists()) await temporario.delete();
 
     final arquivoSink = temporario.openWrite();
-    final hashSink = AccumulatorSink<Digest>();
-    final conversor = sha256.startChunkedConversion(hashSink);
+    final fluxoHash = StreamController<List<int>>();
+    final hashCalculadoFuture = sha256.bind(fluxoHash.stream);
 
     try {
       await for (final bloco in resposta.stream) {
-        conversor.add(bloco);
         arquivoSink.add(bloco);
+        fluxoHash.add(bloco);
       }
-      conversor.close();
       await arquivoSink.flush();
       await arquivoSink.close();
+      await fluxoHash.close();
 
-      final hashCalculado = hashSink.events.single.toString().toLowerCase();
+      final hashCalculado = (await hashCalculadoFuture).toString().toLowerCase();
       if (hashCalculado != atualizacao.sha256) {
         await temporario.delete();
         throw const FormatException(
@@ -133,6 +133,7 @@ class ServicoAtualizacao {
       if (await destino.exists()) await destino.delete();
       return await temporario.rename(destino.path);
     } catch (_) {
+      await fluxoHash.close();
       await arquivoSink.close();
       if (await temporario.exists()) await temporario.delete();
       rethrow;
