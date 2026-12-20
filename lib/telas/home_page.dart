@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../banco_dados.dart';
 import '../playlist/sincronizador_playlist.dart';
@@ -294,6 +295,13 @@ class _HomePageState extends State<HomePage> {
     }
 
     if (nome == 'Início') return;
+
+    if (nome == 'Configurações') {
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => const ConfiguracoesPage(),
+      ));
+      return;
+    }
 
     if (nome == 'Favoritos' || nome == 'Histórico') {
       Navigator.push(context, MaterialPageRoute(
@@ -821,6 +829,102 @@ class _CatalogoPageState extends State<CatalogoPage> {
     }
   }
 
+  Future<void> _abrirItem(Map<String, Object?> item) async {
+    final grupo = item['grupo']?.toString().toLowerCase() ?? '';
+    final restrito = ['adult', 'xxx', '18+', 'erotico', 'erótico']
+        .any(grupo.contains);
+    if (restrito && !await _validarPinParental()) return;
+
+    final nome = item['nome']?.toString() ?? 'Conteúdo';
+    final url = item['url']?.toString().trim() ?? '';
+    if (url.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(
+            'Endereço de reprodução não encontrado.',
+          )),
+        );
+      }
+      return;
+    }
+
+    if (widget.tipo == 'filme' || widget.tipo == 'serie') {
+      await abrirDetalhes(item);
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PlayerPage(
+        titulo: nome,
+        url: url,
+        tipo: widget.tipo,
+        fila: (widget.tipo == 'canal' || widget.tipo == 'radio')
+            ? List<Map<String, Object?>>.from(itens)
+            : const [],
+        indiceInicial: itens.indexOf(item),
+      ),
+    ));
+  }
+
+  Future<bool> _validarPinParental() async {
+    const armazenamento = FlutterSecureStorage();
+    final pinSalvo = await armazenamento.read(
+      key: 'mundo_play_pin_parental',
+    );
+    if (pinSalvo == null || pinSalvo.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(
+            'Conteúdo restrito. Configure um PIN parental nas Configurações.',
+          )),
+        );
+      }
+      return false;
+    }
+
+    final controller = TextEditingController();
+    final informado = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: painel,
+        title: const Text('Controle parental',
+            style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: const InputDecoration(
+            hintText: 'Digite o PIN',
+            hintStyle: TextStyle(color: Colors.white54),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(
+              context,
+              controller.text == pinSalvo,
+            ),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (informado != true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('PIN parental incorreto.')),
+      );
+    }
+    return informado == true;
+  }
+
   Future<void> abrirDetalhes(Map<String, Object?> item) async {
     final nome = item['nome']?.toString() ?? 'Conteúdo';
     final url = item['url']?.toString() ?? '';
@@ -1051,40 +1155,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
             const Icon(Icons.play_circle_outline, color: Colors.white54),
           ],
         ),
-        onTap: () {
-          final url = item['url']?.toString().trim() ?? '';
-
-          if (url.isEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Endereço de reprodução não encontrado.',
-                ),
-              ),
-            );
-            return;
-          }
-
-          if (widget.tipo == 'filme' || widget.tipo == 'serie') {
-            unawaited(abrirDetalhes(item));
-            return;
-          }
-
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => PlayerPage(
-                titulo: nome,
-                url: url,
-                tipo: widget.tipo,
-                fila: (widget.tipo == 'canal' || widget.tipo == 'radio')
-                    ? List<Map<String, Object?>>.from(itens)
-                    : const [],
-                indiceInicial: itens.indexOf(item),
-              ),
-            ),
-          );
-        },
+        onTap: () => unawaited(_abrirItem(item)),
       ),
     );
   }
@@ -1361,6 +1432,111 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
           );
         },
       ),
+    );
+  }
+}
+
+/// Configura o PIN parental no armazenamento seguro do Android.
+class ConfiguracoesPage extends StatefulWidget {
+  const ConfiguracoesPage({super.key});
+
+  @override
+  State<ConfiguracoesPage> createState() => _ConfiguracoesPageState();
+}
+
+class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
+  static const _armazenamento = FlutterSecureStorage();
+  static const _chavePin = 'mundo_play_pin_parental';
+  final _pin = TextEditingController();
+  bool _possuiPin = false;
+  bool _carregando = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _verificarPin();
+  }
+
+  Future<void> _verificarPin() async {
+    final salvo = await _armazenamento.read(key: _chavePin);
+    if (!mounted) return;
+    setState(() {
+      _possuiPin = salvo != null && salvo.isNotEmpty;
+      _carregando = false;
+    });
+  }
+
+  Future<void> _salvarPin() async {
+    final valor = _pin.text.trim();
+    if (!RegExp('^[0-9]{4,6}$').hasMatch(valor)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Use um PIN numérico de 4 a 6 dígitos.')),
+      );
+      return;
+    }
+    await _armazenamento.write(key: _chavePin, value: valor);
+    _pin.clear();
+    await _verificarPin();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('PIN parental salvo com segurança.')),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF090914),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF090914),
+        foregroundColor: Colors.white,
+        title: const Text('Configurações'),
+      ),
+      body: _carregando
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                const Text('CONTROLE PARENTAL',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    )),
+                const SizedBox(height: 8),
+                Text(
+                  _possuiPin
+                      ? 'PIN parental configurado.'
+                      : 'Nenhum PIN configurado. Conteúdos de grupos adultos permanecerão bloqueados.',
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _pin,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(
+                    labelText: 'Novo PIN (4 a 6 dígitos)',
+                    labelStyle: TextStyle(color: Colors.white60),
+                    filled: true,
+                    fillColor: Color(0xFF151529),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: _salvarPin,
+                  child: Text(_possuiPin ? 'Atualizar PIN' : 'Salvar PIN'),
+                ),
+              ],
+            ),
     );
   }
 }
