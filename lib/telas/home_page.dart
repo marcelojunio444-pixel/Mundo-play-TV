@@ -177,7 +177,7 @@ class _HomePageState extends State<HomePage> {
       mostrarMensagem(
         'Importação concluída: $total conteúdos.',
       );
-    } catch (erro) {
+    } catch (_) {
       final idAnterior = await _catalogoDefinitivo;
 
       if (!mounted) return;
@@ -193,7 +193,6 @@ class _HomePageState extends State<HomePage> {
             : 'A importação falhou. Consulte os detalhes na tela.',
       );
     } finally {
-      _timerAtualizacao?.cancel();
       await importacao.dispose();
     }
   }
