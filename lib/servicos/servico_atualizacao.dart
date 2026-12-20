@@ -30,8 +30,8 @@ class AtualizacaoDisponivel {
 class ServicoAtualizacao {
   static const _canal = MethodChannel('mundo_play_tv/atualizacao');
   static const _urlMetadados =
-      'https://raw.githubusercontent.com/marcelojunio444-pixel/'
-      'Mundo-play-TV/codex/revisao-funcional-2026-12-20/latest.json';
+      'https://github.com/marcelojunio444-pixel/Mundo-play-TV/'
+      'releases/latest/download/latest.json';
 
   final http.Client _cliente;
 
