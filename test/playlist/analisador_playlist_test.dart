@@ -27,6 +27,34 @@ https://exemplo.com/live/canal1.m3u8
       expect(resultado.canais.first.tipo, TipoConteudo.canal);
     });
 
+    test('Deve identificar uma rádio pelo grupo e caminho da URL', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Rádios",Rádio de Teste
+https://exemplo.com/radio/teste.aac
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.radios.length, 1);
+      expect(resultado.radios.single.tipo, TipoConteudo.radio);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Não deve classificar MTV como rádio apenas pelo nome', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Canais",MTV
+https://exemplo.com/live/mtv
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais.length, 1);
+      expect(resultado.radios, isEmpty);
+      expect(resultado.canais.single.tipo, TipoConteudo.canal);
+    });
+
     test('Deve identificar corretamente um filme', () {
       const playlist = '''
 #EXTM3U
