@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../banco_dados.dart';
 import '../playlist/sincronizador_playlist.dart';
+import '../playlist/autenticador_xtream.dart';
 import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -224,11 +225,20 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await _persistirDadosAcesso();
 
-      if (!mounted) return;
+      final autenticador = AutenticadorXtream();
+      late final Uri enderecoPlaylist;
+      try {
+        enderecoPlaylist = await autenticador.autenticar(
+          servidor: servidorController.text,
+          usuario: usuarioController.text,
+          senha: senhaController.text,
+        );
+      } finally {
+        autenticador.dispose();
+      }
 
-      mostrarMensagem(
-        'Dados armazenados. A autenticação por usuário e senha ainda será integrada.',
-      );
+      if (!mounted) return;
+      await importarM3U(enderecoPlaylist.toString());
     } catch (erro) {
       if (mounted) {
         mostrarMensagem(
