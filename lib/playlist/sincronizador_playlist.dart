@@ -344,6 +344,17 @@ class SincronizadorPlaylist {
         throw StateError('A playlist não possui conteúdos válidos.');
       }
 
+      // A confirmação usa a contagem real do SQLite, descontando URLs
+      // duplicadas que podem aparecer em grupos diferentes do provedor.
+      totalSalvo = await _banco.contarItensCatalogo(
+        catalogoId: catalogoId,
+        provedorId: provedorId,
+      );
+
+      if (totalSalvo == 0) {
+        throw StateError('A playlist não possui conteúdos únicos válidos.');
+      }
+
       await _banco.ativarCatalogo(
         provedorId: provedorId,
         catalogoId: catalogoId,
