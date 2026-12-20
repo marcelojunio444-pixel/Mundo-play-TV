@@ -10,6 +10,64 @@ import '../playlist/sincronizador_playlist.dart';
 import '../servicos/servico_atualizacao.dart';
 import 'player_page.dart';
 
+ 
+// Compartilhado pela lista principal e pelas telas de favoritos/histórico.
+// Aceita cabeçalhos HTTP explicitamente preservados na playlist, inclusive
+// cabeçalhos personalizados prefixados com "http-".
+Map<String, String> _cabecalhosReproducao(
+  Map<String, Object?> item,
+) {
+  final resultado = <String, String>{};
+  try {
+    final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
+    if (bruto is! Map) return resultado;
+
+    const conhecidosSemPrefixo = {
+      'user-agent',
+      'referer',
+      'referrer',
+      'origin',
+      'cookie',
+      'authorization',
+    };
+
+    final nomeValido = RegExp(
+      r"^[!#$%&'*+.^_`|~0-9a-z-]+$",
+      caseSensitive: false,
+    );
+
+    for (final entrada in bruto.entries) {
+      final chave = entrada.key.toString().trim().toLowerCase();
+      final valor = entrada.value?.toString().trim() ?? '';
+      if (valor.isEmpty) continue;
+
+      final possuiPrefixoHttp = chave.startsWith('http-');
+      final nome = possuiPrefixoHttp
+          ? chave.substring('http-'.length)
+          : chave;
+
+      if ((!possuiPrefixoHttp &&
+              !conhecidosSemPrefixo.contains(nome)) ||
+          !nomeValido.hasMatch(nome)) {
+        continue;
+      }
+
+      final partes = nome.split(RegExp(r'[-_]+'));
+      var canonico = partes
+          .map((parte) => parte.isEmpty
+              ? ''
+              : '${parte[0].toUpperCase()}${parte.substring(1)}')
+          .join('-');
+
+      if (canonico == 'Referrer') canonico = 'Referer';
+      if (canonico.isNotEmpty) resultado[canonico] = valor;
+    }
+  } catch (_) {
+    // Cabeçalhos opcionais inválidos não bloqueiam a abertura do player.
+  }
+  return resultado;
+}
+
 class HomePage extends StatefulWidget {
   final int? catalogoId;
   final ImportacaoPlaylist? importacao;
@@ -1065,36 +1123,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
       default:
         return Icons.play_circle_outline;
     }
-  }
-
-  Map<String, String> _cabecalhosReproducao(
-    Map<String, Object?> item,
-  ) {
-    final resultado = <String, String>{};
-    try {
-      final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
-      if (bruto is! Map) return resultado;
-      for (final entrada in bruto.entries) {
-        final chave = entrada.key.toString().trim().toLowerCase();
-        final valor = entrada.value?.toString().trim() ?? '';
-        if (valor.isEmpty) continue;
-        final nome = chave.startsWith('http-')
-            ? chave.substring(5)
-            : chave;
-        final canonical = switch (nome) {
-          'user-agent' => 'User-Agent',
-          'referer' || 'referrer' => 'Referer',
-          'origin' => 'Origin',
-          'cookie' => 'Cookie',
-          'authorization' => 'Authorization',
-          _ => '',
-        };
-        if (canonical.isNotEmpty) resultado[canonical] = valor;
-      }
-    } catch (_) {
-      // Cabeçalhos opcionais não bloqueiam a abertura do player.
-    }
-    return resultado;
   }
 
   Future<void> _abrirItem(Map<String, Object?> item) async {
