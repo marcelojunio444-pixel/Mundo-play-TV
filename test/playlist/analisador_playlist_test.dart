@@ -346,6 +346,18 @@ https://cdn.exemplo.com/audio/live-stream
       expect(resultado.canais, isEmpty);
     });
 
+    test('Evidência explícita de rádio prevalece sobre metadados EPG genéricos', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="radio.horizonte" tvg-name="Rádio Horizonte" tvg-logo="https://cdn.exemplo.com/radio.png" group-title="Áudio",Rádio Horizonte
+https://cdn.exemplo.com/audio/opaque-stream
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.radios.length, 1);
+      expect(resultado.canais, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
     test('Deve preservar grupo e cabeçalhos recebidos como diretivas M3U', () {
       final item = analisador.analisarRegistro(
         '#EXTINF:-1,Canal com cabeçalhos',
