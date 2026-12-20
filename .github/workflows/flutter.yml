@@ -214,64 +214,88 @@ jobs:
       - name: Executar testes
         run: flutter test
 
+      - name: Validar secrets e preparar assinatura estável de teste
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for value in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!value:-}" ]; then
+              echo "::error::Secret obrigatório ausente: $value. Configure os secrets da chave de assinatura para permitir atualizações do APK de teste sem reinstalação."
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+          chmod 600 android/app/release-keystore.jks
+
       - name: Preparar APK de teste isolado
         run: |
           set -euo pipefail
-          GRADLE_FILE="android/app/build.gradle.kts"
-          if [ -f "$GRADLE_FILE" ]; then
-            python3 - "$GRADLE_FILE" <<'PY'
+          python3 <<'PY'
           import pathlib
-          import sys
 
-          path = pathlib.Path(sys.argv[1])
-          source = path.read_text()
-          marker = "buildTypes {"
-          if marker not in source:
+          candidates = [
+              pathlib.Path("android/app/build.gradle.kts"),
+              pathlib.Path("android/app/build.gradle"),
+          ]
+          gradle = next((path for path in candidates if path.exists()), None)
+          if gradle is None:
+              raise SystemExit("Arquivo Gradle do módulo Android não encontrado.")
+
+          source = gradle.read_text()
+          if "buildTypes {" not in source:
               raise SystemExit("Bloco buildTypes não encontrado.")
-          if 'applicationIdSuffix = ".preview"' in source:
-              raise SystemExit("Sufixo preview já configurado; evitando duplicação.")
-          source = source.replace(
-              marker,
-              marker + '''
+
+          if gradle.suffix == ".kts":
+              config = '''
+              signingConfigs {
+                  create("stableTest") {
+                      storeFile = file("release-keystore.jks")
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+                  }
+              }
+              '''
+              debug = '''
                   getByName("debug") {
                       applicationIdSuffix = ".preview"
+                      signingConfig = signingConfigs.getByName("stableTest")
                   }
-              ''',
-              1,
-          )
-          path.write_text(source)
-          PY
-          else
-            GRADLE_FILE="android/app/build.gradle"
-            if [ ! -f "$GRADLE_FILE" ]; then
-              echo "::error::Arquivo Gradle do módulo Android não encontrado."
-              exit 1
-            fi
-            python3 - "$GRADLE_FILE" <<'PY'
-          import pathlib
-          import sys
-
-          path = pathlib.Path(sys.argv[1])
-          source = path.read_text()
-          marker = "buildTypes {"
-          if marker not in source:
-              raise SystemExit("Bloco buildTypes não encontrado.")
-          if 'applicationIdSuffix ".preview"' in source:
-              raise SystemExit("Sufixo preview já configurado; evitando duplicação.")
-          source = source.replace(
-              marker,
-              marker + '''
+              '''
+          else:
+              config = '''
+              signingConfigs {
+                  stableTest {
+                      storeFile file("release-keystore.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              '''
+              debug = '''
                   debug {
                       applicationIdSuffix ".preview"
+                      signingConfig signingConfigs.stableTest
                   }
-              ''',
-              1,
-          )
-          path.write_text(source)
+              '''
+
+          if "stableTest" not in source:
+              source = source.replace("buildTypes {", config + "\\nbuildTypes {", 1)
+          if 'applicationIdSuffix = ".preview"' not in source and 'applicationIdSuffix ".preview"' not in source:
+              source = source.replace("buildTypes {", "buildTypes {\\n" + debug, 1)
+          gradle.write_text(source)
           PY
-          fi
 
       - name: Gerar APK de teste ARM64
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --debug --target-platform android-arm64
 
       - name: Validar pacote, assinatura e tamanho do APK
