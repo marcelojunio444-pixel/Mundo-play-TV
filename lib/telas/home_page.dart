@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../banco_dados.dart';
 import '../playlist/sincronizador_playlist.dart';
+import '../servicos/servico_atualizacao.dart';
 import 'player_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -23,13 +23,19 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const Color fundo = Color(0xFF090914);
   static const Color painel = Color(0xFF151529);
   static const Color roxo = Color(0xFF793BFF);
   static const Color verde = Color(0xFF00E5A0);
 
   final BancoDados banco = BancoDados();
+  final ServicoAtualizacao _servicoAtualizacao = ServicoAtualizacao();
+
+  AtualizacaoDisponivel? _atualizacaoDisponivel;
+  File? _apkBaixado;
+  bool _verificandoAtualizacao = false;
+  bool _baixandoAtualizacao = false;
 
   bool menuExpandido = true;
   bool carregandoCatalogo = true;
@@ -140,6 +146,8 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_verificarAtualizacao());
 
     catalogoAtualId =
         widget.catalogoId ?? widget.importacao?.catalogoId;
@@ -487,6 +495,143 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_verificarAtualizacao());
+    }
+  }
+
+  Future<void> _verificarAtualizacao() async {
+    if (_verificandoAtualizacao) return;
+    _verificandoAtualizacao = true;
+    try {
+      final atualizacao = await _servicoAtualizacao.verificar();
+      if (!mounted) return;
+      setState(() {
+        _atualizacaoDisponivel = atualizacao;
+      });
+    } catch (_) {
+      // A indisponibilidade do servidor de atualização não bloqueia a Home.
+    } finally {
+      _verificandoAtualizacao = false;
+    }
+  }
+
+  Future<void> _baixarEInstalarAtualizacao() async {
+    final atualizacao = _atualizacaoDisponivel;
+    if (atualizacao == null || _baixandoAtualizacao) return;
+
+    if (!atualizacao.possuiIntegridadeValida) {
+      mostrarMensagem(
+        'A atualização foi anunciada, mas ainda não possui verificação '
+        'SHA-256 publicada. A instalação foi bloqueada por segurança.',
+      );
+      return;
+    }
+
+    setState(() {
+      _baixandoAtualizacao = true;
+    });
+
+    try {
+      final apk = await _servicoAtualizacao.baixar(atualizacao);
+      if (!mounted) return;
+      _apkBaixado = apk;
+
+      final abriuInstalador = await _servicoAtualizacao.instalar(apk);
+      if (!mounted) return;
+
+      if (!abriuInstalador) {
+        mostrarMensagem(
+          'Permita que o Mundo Play TV instale aplicativos nesta fonte. '
+          'Depois, volte ao app e toque em ATUALIZAR novamente.',
+        );
+      }
+    } catch (erro) {
+      if (mounted) {
+        mostrarMensagem('Não foi possível preparar a atualização: $erro');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _baixandoAtualizacao = false;
+        });
+      }
+    }
+  }
+
+  Widget _construirBannerAtualizacao() {
+    final atualizacao = _atualizacaoDisponivel;
+    if (atualizacao == null) return const SizedBox.shrink();
+
+    final hashValido = atualizacao.possuiIntegridadeValida;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: painel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: roxo.withValues(alpha: 0.8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.system_update, color: verde),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'ATUALIZAÇÃO DISPONÍVEL • ${atualizacao.versao}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (atualizacao.notas.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              atualizacao.notas,
+              style: const TextStyle(color: Colors.white70),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _baixandoAtualizacao || !hashValido
+                  ? null
+                  : _baixarEInstalarAtualizacao,
+              icon: _baixandoAtualizacao
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download),
+              label: Text(
+                _baixandoAtualizacao
+                    ? 'BAIXANDO E VALIDANDO...'
+                    : hashValido
+                        ? 'ATUALIZAR'
+                        : 'ATUALIZAÇÃO AINDA NÃO VALIDADA',
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: roxo,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.white12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget construirConteudo() {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -509,7 +654,9 @@ class _HomePageState extends State<HomePage> {
               'Seu entretenimento começa aqui.',
               style: TextStyle(color: Colors.white54),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
+            _construirBannerAtualizacao(),
+            const SizedBox(height: 8),
             SizedBox(
               height: alturaDestaque,
               child: PageView.builder(
@@ -550,6 +697,8 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _servicoAtualizacao.dispose();
     if (widget.importacao != null) {
       unawaited(widget.importacao!.dispose());
     }
