@@ -172,6 +172,11 @@ class ClassificadorConteudo {
     'media type',
     'tipo de conteudo',
     'tipo',
+    'tvg-type',
+    'content-type',
+    'content_type',
+    'stream-type',
+    'stream_type',
   ];
 
   static const List<String> _chavesUrl = [
@@ -481,12 +486,13 @@ class ClassificadorConteudo {
       }
     }
 
-    // 6. Identificadores de programação.
-    // São evidências fracas e não classificam um canal sozinhos.
+    // 6. Metadados de programação usados em playlists M3U.
+    // Um campo isolado não define a categoria. A combinação de
+    // identificador, nome e dados de canal fornece evidência suficiente.
     if (tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
-        1,
+        2,
         'Identificador tvg-id presente.',
       );
     }
@@ -494,8 +500,41 @@ class ClassificadorConteudo {
     if (tvgName.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
-        1,
+        2,
         'Identificador tvg-name presente.',
+      );
+    }
+
+    final logo = atributosNormalizados['tvg logo'] ??
+        atributosNormalizados['logo'] ??
+        '';
+    if (logo.isNotEmpty) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        1,
+        'Logotipo associado ao registro M3U.',
+      );
+    }
+
+    final numeroCanal = atributosNormalizados['tvg chno'] ??
+        atributosNormalizados['channel number'] ??
+        atributosNormalizados['channel_number'] ??
+        '';
+    if (numeroCanal.isNotEmpty) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        3,
+        'Número de canal declarado nos metadados.',
+      );
+    }
+
+    final identificadorRadio = RegExp(r'\\b(radio|radios|web radio)\\b')
+        .hasMatch(nomeNormalizado);
+    if (identificadorRadio) {
+      adicionarPontos(
+        CategoriaClassificada.radio,
+        6,
+        'Nome identifica explicitamente uma estação de rádio.',
       );
     }
 
