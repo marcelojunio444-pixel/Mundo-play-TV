@@ -145,8 +145,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Aguarda a importação e consulta o catálogo ativo.
-  /// Uma falha no SQLite é registrada separadamente.
+  /// Aguarda a importação e retorna o catálogo ativo ao final.
   Future<int?> _resolverCatalogoDefinitivo() async {
     if (widget.importacao != null) {
       try {
