@@ -46,6 +46,8 @@ A chave de release foi gerada fora do repositório e deve ser guardada pelo resp
 
 O workflow `.github/workflows/release.yml` publica versões assinadas quando uma tag `v*` é enviada. Ele anexa o APK universal e o manifesto `latest.json`, com SHA-256. O atualizador consulta esse manifesto na release mais recente.
 
+Antes de criar uma tag de release, atualize `version` em `pubspec.yaml` com um `build number` maior que o da versão instalada (por exemplo, `1.0.2+3`) e envie uma tag correspondente (`v1.0.2`). Cadastre os quatro secrets de assinatura no GitHub antes de publicar.
+
 Sem cadastrar os secrets, a publicação de release falhará intencionalmente. O APK de teste da CI continua independente e usa assinatura de depuração. O teste real de instalação/atualização em celular e Android TV ainda é necessário.
 
 ## Pendências conhecidas
