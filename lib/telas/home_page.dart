@@ -30,20 +30,12 @@ class _HomePageState extends State<HomePage> {
   final BancoDados banco = BancoDados();
 
   bool menuExpandido = true;
-  bool importacaoConcluida = false;
   bool carregandoCatalogo = true;
 
   int paginaDestaque = 0;
   int? catalogoAtualId;
 
-  String? erroImportacao;
-  String? erroCatalogo;
-  String? erroConsultaCatalogo;
-
   late Future<int?> _catalogoDefinitivo;
-  late Future<Map<String, int>> contagens;
-
-  Timer? _timerAtualizacao;
 
   final List<Map<String, dynamic>> destaques = [
     {
@@ -106,24 +98,11 @@ class _HomePageState extends State<HomePage> {
     catalogoAtualId =
         widget.catalogoId ?? widget.importacao?.catalogoId;
 
-    importacaoConcluida = widget.importacao == null;
-
     _catalogoDefinitivo = _resolverCatalogoDefinitivo();
-
-    contagens = carregarContagens();
 
     _inicializarCatalogo();
 
     if (widget.importacao != null) {
-      _timerAtualizacao = Timer.periodic(
-        const Duration(seconds: 2),
-        (_) {
-          if (mounted && !importacaoConcluida) {
-            atualizarContagens();
-          }
-        },
-      );
-
       _acompanharImportacao();
     }
   }
@@ -144,10 +123,8 @@ class _HomePageState extends State<HomePage> {
         provedorId: 'padrao',
       );
 
-      erroConsultaCatalogo = null;
       return id;
-    } catch (e) {
-      erroConsultaCatalogo = '${e.runtimeType}: $e';
+    } catch (_) {
       return null;
     }
   }
@@ -164,7 +141,6 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           catalogoAtualId = id;
           carregandoCatalogo = false;
-          contagens = carregarContagens();
         });
       } else {
         setState(() {
@@ -176,60 +152,9 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         carregandoCatalogo = false;
-        erroCatalogo = '${e.runtimeType}: $e';
       });
+      mostrarMensagem('Não foi possível localizar o catálogo salvo: $e');
     }
-  }
-
-  Future<Map<String, int>> carregarContagens() async {
-    final id = catalogoAtualId;
-
-    if (id == null) {
-      return {
-        'canal': 0,
-        'radio': 0,
-        'filme': 0,
-        'serie': 0,
-      };
-    }
-
-    final resultados = await Future.wait([
-      banco.contarItensCatalogo(
-        catalogoId: id,
-        provedorId: 'padrao',
-        tipo: 'canal',
-      ),
-      banco.contarItensCatalogo(
-        catalogoId: id,
-        provedorId: 'padrao',
-        tipo: 'radio',
-      ),
-      banco.contarItensCatalogo(
-        catalogoId: id,
-        provedorId: 'padrao',
-        tipo: 'filme',
-      ),
-      banco.contarItensCatalogo(
-        catalogoId: id,
-        provedorId: 'padrao',
-        tipo: 'serie',
-      ),
-    ]);
-
-    return {
-      'canal': resultados[0],
-      'radio': resultados[1],
-      'filme': resultados[2],
-      'serie': resultados[3],
-    };
-  }
-
-  void atualizarContagens() {
-    if (!mounted) return;
-
-    setState(() {
-      contagens = carregarContagens();
-    });
   }
 
   Future<void> _acompanharImportacao() async {
@@ -246,11 +171,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         catalogoAtualId = idDefinitivo;
-        importacaoConcluida = true;
         carregandoCatalogo = false;
-        erroImportacao = null;
-        erroCatalogo = null;
-        contagens = carregarContagens();
       });
 
       mostrarMensagem(
@@ -263,10 +184,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         catalogoAtualId = idAnterior;
-        importacaoConcluida = true;
         carregandoCatalogo = false;
-        erroImportacao = '${erro.runtimeType}: $erro';
-        contagens = carregarContagens();
       });
 
       mostrarMensagem(
@@ -318,16 +236,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   void selecionarCategoria(String nome) {
+    final telaPequena = MediaQuery.of(context).size.width < 900;
+
+    if (telaPequena) {
+      Navigator.pop(context);
+    } else if (menuExpandido) {
+      setState(() {
+        menuExpandido = false;
+      });
+    }
+
     if (nome == 'Início') return;
 
     if (categorias.any((item) => item['nome'] == nome)) {
-      final telaPequena =
-          MediaQuery.of(context).size.width < 900;
-
-      if (telaPequena) {
-        Navigator.pop(context);
-      }
-
       abrirCatalogo(nome);
       return;
     }
@@ -335,10 +256,6 @@ class _HomePageState extends State<HomePage> {
     mostrarMensagem(
       'Esta opção ainda será implementada.',
     );
-
-    if (MediaQuery.of(context).size.width < 900) {
-      Navigator.pop(context);
-    }
   }
 
   Widget construirMenu(bool compacto) {
@@ -506,312 +423,62 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget construirCardCategoria(
-    Map<String, dynamic> item,
-    Map<String, int> totais,
-  ) {
-    final tipo = item['tipo'] as String;
-    final total = totais[tipo] ?? 0;
+  Widget construirConteudo() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final alturaDestaque =
+            constraints.maxWidth < 600 ? 190.0 : 230.0;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: () => abrirCatalogo(item['nome'] as String),
-      child: Container(
-        width: 190,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: painel,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white10),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        return ListView(
+          padding: const EdgeInsets.all(20),
           children: [
-            Icon(
-              item['icone'] as IconData,
-              color: verde,
-              size: 34,
-            ),
-            const Spacer(),
-            Text(
-              item['nome'] as String,
-              style: const TextStyle(
+            const Text(
+              'Bem-vindo ao Mundo Play TV',
+              style: TextStyle(
                 color: Colors.white,
-                fontSize: 17,
+                fontSize: 24,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 5),
-            Text(
-              '$total conteúdos',
-              style: const TextStyle(
-                color: verde,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
+            const SizedBox(height: 6),
+            const Text(
+              'Seu entretenimento começa aqui.',
+              style: TextStyle(color: Colors.white54),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              height: alturaDestaque,
+              child: PageView.builder(
+                itemCount: destaques.length,
+                onPageChanged: (index) {
+                  setState(() {
+                    paginaDestaque = index;
+                  });
+                },
+                itemBuilder: (context, index) {
+                  return construirDestaque(destaques[index]);
+                },
               ),
             ),
-            const SizedBox(height: 3),
-            Text(
-              item['descricao'] as String,
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 12,
-              ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(destaques.length, (index) {
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: paginaDestaque == index ? 22 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: paginaDestaque == index
+                        ? verde
+                        : Colors.white30,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                );
+              }),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget construirResumo(Map<String, int> totais) {
-    final totalGeral = totais.values.fold<int>(
-      0,
-      (soma, valor) => soma + valor,
-    );
-
-    String mensagem;
-
-    if (erroImportacao != null) {
-      mensagem = catalogoAtualId != null
-          ? 'A importação falhou. O catálogo anterior está disponível.'
-          : 'A importação falhou. Nenhum catálogo está disponível.';
-    } else if (erroCatalogo != null) {
-      mensagem = 'Não foi possível consultar o catálogo.';
-    } else if (!importacaoConcluida) {
-      mensagem =
-          'Importação em andamento: $totalGeral conteúdos já disponíveis.';
-    } else if (carregandoCatalogo) {
-      mensagem = 'Localizando catálogo salvo...';
-    } else if (catalogoAtualId == null) {
-      mensagem = 'Nenhum catálogo salvo. Importe uma lista para começar.';
-    } else if (totalGeral == 0) {
-      mensagem = 'Nenhum conteúdo encontrado no catálogo.';
-    } else {
-      mensagem =
-          'Seu catálogo possui $totalGeral conteúdos importados.';
-    }
-
-    final existeErro =
-        erroImportacao != null ||
-        erroCatalogo != null ||
-        erroConsultaCatalogo != null;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: painel,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            existeErro
-                ? Icons.warning_amber_rounded
-                : !importacaoConcluida
-                    ? Icons.sync
-                    : Icons.video_library_outlined,
-            color: existeErro ? Colors.orange : verde,
-            size: 32,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  mensagem,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 13,
-                  ),
-                ),
-                if (erroImportacao != null) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'ERRO ORIGINAL DA IMPORTAÇÃO:',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  SelectableText(
-                    erroImportacao!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                if (erroConsultaCatalogo != null) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'ERRO AO CONSULTAR O CATÁLOGO NO SQLITE:',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  SelectableText(
-                    erroConsultaCatalogo!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                if (erroCatalogo != null) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'ERRO AO INICIALIZAR O CATÁLOGO:',
-                    style: TextStyle(
-                      color: Colors.orange,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  SelectableText(
-                    erroCatalogo!,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Atualizar catálogo',
-            onPressed: atualizarContagens,
-            icon: const Icon(Icons.refresh, color: verde),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget construirConteudo() {
-    return FutureBuilder<Map<String, int>>(
-      future: contagens,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              'Erro ao consultar o catálogo: ${snapshot.error}',
-              style: const TextStyle(color: Colors.white70),
-              textAlign: TextAlign.center,
-            ),
-          );
-        }
-
-        if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: verde),
-          );
-        }
-
-        final totais = snapshot.data!;
-
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final alturaDestaque =
-                constraints.maxWidth < 600 ? 190.0 : 230.0;
-
-            return ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                const Text(
-                  'Bem-vindo ao Mundo Play TV',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Seu entretenimento começa aqui.',
-                  style: TextStyle(color: Colors.white54),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  height: alturaDestaque,
-                  child: PageView.builder(
-                    itemCount: destaques.length,
-                    onPageChanged: (index) {
-                      setState(() {
-                        paginaDestaque = index;
-                      });
-                    },
-                    itemBuilder: (context, index) {
-                      return construirDestaque(destaques[index]);
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(destaques.length, (index) {
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      width: paginaDestaque == index ? 22 : 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: paginaDestaque == index
-                            ? verde
-                            : Colors.white30,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 32),
-                const Text(
-                  'Explore as categorias',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 165,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: categorias.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(width: 12),
-                    itemBuilder: (context, index) {
-                      return construirCardCategoria(
-                        categorias[index],
-                        totais,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 32),
-                const Text(
-                  'Seu catálogo',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                construirResumo(totais),
-              ],
-            );
-          },
         );
       },
     );
@@ -819,8 +486,6 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
-    _timerAtualizacao?.cancel();
-
     if (widget.importacao != null) {
       unawaited(widget.importacao!.dispose());
     }
@@ -866,35 +531,23 @@ class _HomePageState extends State<HomePage> {
               'Mundo Play TV',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            actions: [
-              if (!importacaoConcluida)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Center(
-                    child: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        color: verde,
-                        strokeWidth: 2,
-                      ),
+          ),
+          body: telaGrande
+              ? Stack(
+                  children: [
+                    Positioned.fill(
+                      child: construirConteudo(),
                     ),
-                  ),
-                ),
-              IconButton(
-                tooltip: 'Atualizar catálogo',
-                icon: const Icon(Icons.refresh),
-                onPressed: atualizarContagens,
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-          body: Row(
-            children: [
-              if (telaGrande) construirMenu(!menuExpandido),
-              Expanded(child: construirConteudo()),
-            ],
-          ),
+                    if (menuExpandido)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: construirMenu(false),
+                      ),
+                  ],
+                )
+              : construirConteudo(),
         );
       },
     );
