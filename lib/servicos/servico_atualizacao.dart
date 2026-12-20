@@ -40,6 +40,7 @@ class ServicoAtualizacao {
 
   Future<AtualizacaoDisponivel?> verificar() async {
     final pacote = await PackageInfo.fromPlatform();
+    if (pacote.packageName.endsWith('.preview')) return null;
     final resposta = await _cliente
         .get(Uri.parse(_urlMetadados))
         .timeout(const Duration(seconds: 15));
