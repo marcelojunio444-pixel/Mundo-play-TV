@@ -1296,29 +1296,38 @@ class _CatalogoPageState extends State<CatalogoPage> {
                           )
                         : ListView.builder(
                             padding: const EdgeInsets.all(16),
-                            itemCount:
-                                itens.length + (temMais ? 1 : 0),
+                            itemCount: itens.length + 1,
                             itemBuilder: (context, index) {
                               if (index < itens.length) {
                                 return construirItem(itens[index]);
                               }
-
+                              final totalPaginas =
+                                  (totalItens / tamanhoPagina).ceil();
                               return Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                  vertical: 16,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16, horizontal: 8,
                                 ),
-                                child: Center(
-                                  child: carregando
-                                      ? const CircularProgressIndicator(
-                                          color: verde,
-                                        )
-                                      : ElevatedButton(
-                                          onPressed: carregarItens,
-                                          child: const Text(
-                                            'Carregar mais',
-                                          ),
-                                        ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    OutlinedButton(
+                                      onPressed: pagina > 0 && !carregando
+                                          ? _paginaAnterior
+                                          : null,
+                                      child: const Text('Anterior'),
+                                    ),
+                                    Text(
+                                      'Página ' + (pagina + 1).toString() +
+                                          ' de ' + (totalPaginas == 0 ? 1 : totalPaginas).toString(),
+                                      style: const TextStyle(color: Colors.white70),
+                                    ),
+                                    ElevatedButton(
+                                      onPressed: temMais && !carregando
+                                          ? _proximaPagina
+                                          : null,
+                                      child: const Text('Próxima'),
+                                    ),
+                                  ],
                                 ),
                               );
                             },
