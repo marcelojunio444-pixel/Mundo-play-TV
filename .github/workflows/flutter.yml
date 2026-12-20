@@ -167,10 +167,10 @@ jobs:
                   }
               }
           """
-              match = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
+              match = re.search(r"(?m)^\s*buildTypes\s*\{", source)
               if not match:
                   raise SystemExit("Bloco buildTypes não encontrado no Gradle.")
-              source = source[:match.start()] + signing + "\\n" + source[match.start():]
+              source = source[:match.start()] + signing + "\n" + source[match.start():]
 
           if is_kotlin:
               old = 'signingConfig = signingConfigs.getByName("debug")'
