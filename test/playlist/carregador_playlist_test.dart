@@ -100,6 +100,35 @@ https://exemplo.com/movie/filme.mp4
       carregador.dispose();
     });
 
+    test('Deve preservar diretivas M3U e cabeçalhos por transmissão', () async {
+      final cliente = ClienteHttpFalso(
+        (_) async => criarResposta('''
+#EXTM3U
+#EXTINF:-1,Canal com metadados de reprodução
+#EXTGRP:Canais
+#EXTVLCOPT:http-user-agent=PlayerCompat/2.0
+#EXTVLCOPT:http-referrer=https://portal.exemplo/
+#EXTHTTP:{"Origin":"https://portal.exemplo","Cookie":"sessao=abc"}
+https://cdn.exemplo.com/live/canal.m3u8
+'''),
+      );
+      final carregador = CarregadorPlaylist(cliente: cliente);
+
+      final itens = await carregador
+          .carregar('https://exemplo.com/lista.m3u')
+          .toList();
+
+      expect(itens, hasLength(1));
+      expect(itens.single.tipo, TipoConteudo.canal);
+      expect(itens.single.grupo, 'Canais');
+      expect(itens.single.atributos['http-user-agent'], 'PlayerCompat/2.0');
+      expect(itens.single.atributos['http-referrer'], 'https://portal.exemplo/');
+      expect(itens.single.atributos['http-origin'], 'https://portal.exemplo');
+      expect(itens.single.atributos['http-cookie'], 'sessao=abc');
+
+      carregador.dispose();
+    });
+
     test('Deve enviar requisição GET com cabeçalhos esperados', () async {
       http.BaseRequest? requisicaoRecebida;
 
