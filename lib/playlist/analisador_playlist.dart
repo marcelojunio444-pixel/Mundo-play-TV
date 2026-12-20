@@ -174,7 +174,11 @@ class AnalisadorPlaylist {
   /// Retorna um único ItemPlaylist ou null quando inválido.
   ///
   /// Não cria listas de categorias nem ResultadoAnalisePlaylist.
-  ItemPlaylist? analisarRegistro(String extinf, String url) {
+  ItemPlaylist? analisarRegistro(
+    String extinf,
+    String url, {
+    Map<String, String> diretivas = const {},
+  }) {
     final cabecalho = extinf
         .replaceFirst('\uFEFF', '')
         .trim();
@@ -191,10 +195,18 @@ class AnalisadorPlaylist {
       return null;
     }
 
-    return _criarItem(cabecalho, endereco);
+    return _criarItem(
+      cabecalho,
+      endereco,
+      diretivas: diretivas,
+    );
   }
 
-  ItemPlaylist? _criarItem(String extinf, String url) {
+  ItemPlaylist? _criarItem(
+    String extinf,
+    String url, {
+    Map<String, String> diretivas = const {},
+  }) {
     final endereco = _normalizarUrl(url);
 
     if (endereco == null) {
@@ -228,6 +240,14 @@ class AnalisadorPlaylist {
       }
 
       atributos[chave] = valor;
+    }
+
+    // Diretivas M3U associadas ao próximo endereço são preservadas
+    // junto aos atributos do registro, sem substituir EXTINF.
+    for (final entrada in diretivas.entries) {
+      if (entrada.value.trim().isNotEmpty) {
+        atributos.putIfAbsent(entrada.key.toLowerCase(), () => entrada.value);
+      }
     }
 
     final grupo = atributos['group-title'] ?? '';
