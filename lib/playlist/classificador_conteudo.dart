@@ -53,6 +53,13 @@ class ClassificadorConteudo {
       'canais esportivos',
       'canais de noticias',
       'noticias ao vivo',
+      'canais de esportes',
+      'canais esportivos ao vivo',
+      'sports channels',
+      'news channels',
+      'televisao ao vivo',
+      'tv aberta',
+      'tv fechada',
     ],
     CategoriaClassificada.radio: [
       'radio',
@@ -64,6 +71,10 @@ class ClassificadorConteudo {
       'estacao de radio',
       'radios brasileiras',
       'radios internacionais',
+      'radio fm',
+      'radio am',
+      'estacoes',
+      'web radio ao vivo',
     ],
     CategoriaClassificada.filme: [
       'filme',
@@ -87,6 +98,11 @@ class ClassificadorConteudo {
       'filmes 4k',
       'filmes hd',
       'filmes completos',
+      'longas',
+      'longa metragem',
+      'longas metragens',
+      'movie on demand',
+      'filmes sob demanda',
     ],
     CategoriaClassificada.serie: [
       'serie',
@@ -104,6 +120,14 @@ class ClassificadorConteudo {
       'series legendadas',
       'series hd',
       'series 4k',
+      'doramas',
+      'dramas asiaticos',
+      'novelas',
+      'animes',
+      'anime series',
+      'desenhos',
+      'cartoons',
+      'series asiaticas',
     ],
   };
 
@@ -191,11 +215,11 @@ class ClassificadorConteudo {
 
   static final List<RegExp> _padroesEpisodio = [
     RegExp(
-      r'\bS(\d{1,2})\s*E(\d{1,3})\b',
+      r'\bS(\d{1,2})\s*[._ -]*EP?\s*(\d{1,3})\b',
       caseSensitive: false,
     ),
     RegExp(
-      r'\bT(\d{1,2})\s*E(\d{1,3})\b',
+      r'\bT(\d{1,2})\s*[._ -]*EP?\s*(\d{1,3})\b',
       caseSensitive: false,
     ),
     RegExp(
