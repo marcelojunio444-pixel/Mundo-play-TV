@@ -1028,6 +1028,11 @@ class _CatalogoPageState extends State<CatalogoPage> {
             return;
           }
 
+          if (widget.tipo == 'filme' || widget.tipo == 'serie') {
+            unawaited(abrirDetalhes(item));
+            return;
+          }
+
           Navigator.push(
             context,
             MaterialPageRoute(
