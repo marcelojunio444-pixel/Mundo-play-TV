@@ -524,6 +524,50 @@ class BancoDados {
       }
     }
 
+    // A mesma URL pode aparecer mais de uma vez na playlist,
+    // com metadados melhores em um registro posterior. Não mantenha
+    // a primeira classificação "não classificada" por causa da ordem.
+    final tipoAtual = existente['tipo']?.toString() ?? 'naoClassificado';
+    final tipoRecebido = recebido['tipo']?.toString() ?? 'naoClassificado';
+    final confiancaAtual =
+        (existente['confianca'] as num?)?.toDouble() ?? 0;
+    final confiancaRecebida =
+        (recebido['confianca'] as num?)?.toDouble() ?? 0;
+
+    if (tipoAtual == 'naoClassificado' &&
+        tipoRecebido != 'naoClassificado') {
+      atualizacao.addAll({
+        'tipo': tipoRecebido,
+        'confianca': confiancaRecebida,
+        'evidencias': recebido['evidencias'],
+        'alertas': recebido['alertas'],
+        'temporada': recebido['temporada'],
+        'episodio': recebido['episodio'],
+      });
+    } else if (tipoAtual != 'naoClassificado' &&
+        tipoRecebido != 'naoClassificado' &&
+        tipoAtual != tipoRecebido) {
+      atualizacao.addAll({
+        'tipo': 'naoClassificado',
+        'confianca': 0.0,
+        'temporada': null,
+        'episodio': null,
+        'alertas': jsonEncode([
+          'A mesma URL foi declarada em categorias diferentes na playlist.',
+          'Registro mantido em Não classificados até resolver o conflito.',
+        ]),
+      });
+    } else if (tipoAtual == tipoRecebido &&
+        confiancaRecebida > confiancaAtual) {
+      atualizacao.addAll({
+        'confianca': confiancaRecebida,
+        'evidencias': recebido['evidencias'],
+        'alertas': recebido['alertas'],
+        'temporada': recebido['temporada'],
+        'episodio': recebido['episodio'],
+      });
+    }
+
     if (atualizacao.isEmpty && !encontrouConflito) {
       return;
     }
