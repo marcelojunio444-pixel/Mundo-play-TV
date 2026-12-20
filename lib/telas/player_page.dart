@@ -237,6 +237,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _indiceFila = proximoIndice;
     final proximo = widget.fila[_indiceFila];
     _tituloAtual = proximo['nome']?.toString() ?? 'Conteúdo';
+    _cabecalhosAtuais = _extrairCabecalhos(
+      proximo['atributos']?.toString() ?? '{}',
+    );
     _urlAtual = proximo['url']?.toString() ?? '';
     _posicaoEmEdicao = null;
     await _iniciarPlayer();
