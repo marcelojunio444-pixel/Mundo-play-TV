@@ -632,6 +632,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
   int? catalogoIdAtual;
   int pagina = 0;
+  int ultimoIdCarregado = 0;
   int _versaoConsulta = 0;
 
   bool carregando = false;
@@ -654,15 +655,17 @@ class _CatalogoPageState extends State<CatalogoPage> {
   }
 
   void _aplicarCatalogoDefinitivo(int? idDefinitivo) {
-    if (!mounted || idDefinitivo == catalogoIdAtual) {
-      return;
-    }
+    if (!mounted) return;
 
+    // O ID pode ser o mesmo: durante a importação progressiva a tela
+    // pode ter carregado apenas os primeiros lotes desse catálogo.
+    // Ao concluir, reinicia a consulta para expor todo o conteúdo.
     setState(() {
       _versaoConsulta++;
       catalogoIdAtual = idDefinitivo;
       itens.clear();
       pagina = 0;
+      ultimoIdCarregado = 0;
       temMais = idDefinitivo != null;
       carregando = false;
       erro = null;
@@ -685,6 +688,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       setState(() {
         itens.clear();
         pagina = 0;
+        ultimoIdCarregado = 0;
         temMais = true;
         erro = null;
       });
@@ -713,13 +717,13 @@ class _CatalogoPageState extends State<CatalogoPage> {
     });
 
     try {
-      final novosItens = await banco.buscarPaginaCatalogo(
+      final novosItens = await banco.buscarProximaPaginaCatalogo(
         catalogoId: id,
+        ultimoId: ultimoIdCarregado,
         provedorId: 'padrao',
         tipo: widget.tipo,
         pesquisa: pesquisa.isEmpty ? null : pesquisa,
         limite: tamanhoPagina,
-        pagina: pagina,
       );
 
       if (!mounted || versaoConsulta != _versaoConsulta) {
@@ -728,6 +732,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
       setState(() {
         itens.addAll(novosItens);
+        if (novosItens.isNotEmpty) {
+          ultimoIdCarregado = novosItens.last['id'] as int;
+        }
         pagina++;
         temMais = novosItens.length == tamanhoPagina;
         carregando = false;
