@@ -36,6 +36,14 @@ A interface trabalha com páginas limitadas de registros e consulta o banco conf
 
 A disponibilidade de metadados depende do conteúdo fornecido pelo provedor.
 
+## Atualização do aplicativo
+
+A Home verifica a versão publicada ao abrir e quando o aplicativo retorna ao primeiro plano. O APK só é baixado após ação do usuário, é gravado em arquivo e tem o SHA-256 conferido antes de abrir o instalador oficial do Android. A instalação exige confirmação do usuário e, conforme a versão do Android, autorização para instalar aplicativos desta fonte.
+
+O manifesto de versão fica em `latest.json`. Para liberar uma atualização, é necessário publicar um APK de release com o mesmo identificador de pacote e a mesma chave de assinatura das versões anteriores, atualizar `versionCode`, `versionName`, URL e SHA-256 no manifesto. O APK de teste da CI usa o pacote `.preview` e assinatura de depuração; ele não é uma atualização da instalação de produção.
+
+A chave de release precisa ser criada e preservada fora do repositório. Sem ela, o Android não permite substituir uma instalação assinada por outra chave. O mecanismo de atualização está preparado no código, mas a publicação de releases assinados e o teste de instalação ainda são etapas pendentes.
+
 ## Pendências conhecidas
 
 - Integração completa de EPG/XMLTV.
