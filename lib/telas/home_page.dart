@@ -903,7 +903,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
@@ -917,7 +917,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       ),
     );
     controller.dispose();
-    if (informado != true && mounted) {
+    if (informado == false && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('PIN parental incorreto.')),
       );
