@@ -86,6 +86,12 @@ class _HomePageState extends State<HomePage> {
       'tipo': 'serie',
     },
     {
+      'nome': 'Não classificados',
+      'descricao': 'Conteúdos preservados sem classificação segura',
+      'icone': Icons.help_outline,
+      'tipo': 'naoClassificado',
+    },
+    {
       'nome': 'Rádios',
       'descricao': 'Estações de rádio',
       'icone': Icons.radio,
@@ -311,6 +317,7 @@ class _HomePageState extends State<HomePage> {
       {'nome': 'TV ao vivo', 'icone': Icons.live_tv},
       {'nome': 'Filmes', 'icone': Icons.movie},
       {'nome': 'Séries', 'icone': Icons.video_library},
+      {'nome': 'Não classificados', 'icone': Icons.help_outline},
       if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Histórico', 'icone': Icons.history},
@@ -806,6 +813,8 @@ class _CatalogoPageState extends State<CatalogoPage> {
         return Icons.movie;
       case 'serie':
         return Icons.video_library;
+      case 'naoClassificado':
+        return Icons.help_outline;
       default:
         return Icons.play_circle_outline;
     }
