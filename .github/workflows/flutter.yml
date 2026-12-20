@@ -1,4 +1,3 @@
-
 name: Testes e APK do Mundo Play TV
 
 on:
@@ -23,10 +22,8 @@ jobs:
         run: |
           echo "Diretório atual:"
           pwd
-
           echo "Commit utilizado:"
           git rev-parse HEAD
-
           echo "Arquivos na raiz:"
           ls -la
 
@@ -53,35 +50,28 @@ jobs:
       - name: Diagnosticar pubspec
         run: |
           echo "Verificando pubspec.yaml..."
-
           if [ ! -f pubspec.yaml ]; then
             echo "ERRO: pubspec.yaml não encontrado na raiz."
             exit 1
           fi
-
           echo "Dependências declaradas:"
           grep -n -A 12 '^dependencies:' pubspec.yaml
-
           if ! grep -q 'flutter_secure_storage:' pubspec.yaml; then
             echo "ERRO: flutter_secure_storage não está declarado."
             exit 1
           fi
-
           echo "Dependência encontrada no pubspec.yaml."
 
       - name: Garantir permissão de Internet
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-
           if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
             sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
           fi
-
           if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
             echo "ERRO: permissão INTERNET não encontrada no Manifest."
             exit 1
           fi
-
           echo "Permissão INTERNET confirmada."
 
       - name: Instalar código Android personalizado
@@ -102,14 +92,11 @@ jobs:
       - name: Confirmar instalação do Secure Storage
         run: |
           echo "Verificando dependências resolvidas..."
-
           dart pub deps --style=compact
-
           if ! dart pub deps --style=compact | grep -F 'flutter_secure_storage'; then
             echo "ERRO: flutter_secure_storage não foi resolvido."
             exit 1
           fi
-
           echo "flutter_secure_storage instalado corretamente."
 
       - name: Formatar código Dart
@@ -121,12 +108,82 @@ jobs:
       - name: Executar testes
         run: flutter test
 
-      - name: Gerar APK Android
+      - name: Configurar assinatura permanente do Android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "::error::Assinatura permanente não configurada. Cadastre os quatro Actions secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD. O APK não será gerado com uma chave debug descartável."
+            exit 1
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/mundo-play-tv-release.jks"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+          GRADLE_FILE="android/app/build.gradle.kts"
+          if [ ! -f "$GRADLE_FILE" ]; then
+            GRADLE_FILE="android/app/build.gradle"
+          fi
+          if [ ! -f "$GRADLE_FILE" ]; then
+            echo "::error::Arquivo Gradle do módulo Android não encontrado."
+            exit 1
+          fi
+
+          python3 - "$GRADLE_FILE" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          if "create(\"release\")" not in source and "release {" not in source:
+              signing = """
+              signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              """
+              match = re.search(r"(?m)^android\\s*\\{", source)
+              if not match:
+                  raise SystemExit("Bloco android não encontrado no Gradle.")
+              insert_at = match.end()
+              source = source[:insert_at] + "\n" + signing + source[insert_at:]
+
+          source, replacements = re.subn(
+              r"signingConfig\\s*=\\s*signingConfigs\\.getByName\\(\\"debug\\"\\)",
+              'signingConfig = signingConfigs.getByName("release")',
+              source,
+              count=1,
+          )
+          if replacements == 0:
+              source, replacements = re.subn(
+                  r"signingConfig\\s+signingConfigs\\.debug",
+                  "signingConfig signingConfigs.release",
+                  source,
+                  count=1,
+              )
+          if replacements == 0:
+              raise SystemExit("Não foi possível substituir a assinatura debug do build release.")
+          path.write_text(source)
+          print(f"Assinatura release configurada em {path}")
+          PY
+
+      - name: Gerar APK Android assinado
         run: flutter build apk --release
 
       - name: Disponibilizar APK para teste
         uses: actions/upload-artifact@v4
         with:
-          name: mundo-play-tv-apk
+          name: mundo-play-tv-apk-assinado
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
