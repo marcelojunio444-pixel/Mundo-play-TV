@@ -10,7 +10,7 @@ import 'package:mundo_play_tv/playlist/classificador_conteudo.dart';
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
   static const int _versaoBanco = 7;
-  static const int versaoClassificador = 3;
+  static const int versaoClassificador = 4;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -120,7 +120,7 @@ class BancoDados {
         versao INTEGER NOT NULL,
         ativo INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT '$statusImportando',
-        classificador_versao INTEGER NOT NULL DEFAULT 3,
+        classificador_versao INTEGER NOT NULL DEFAULT 4,
         criado_em INTEGER NOT NULL,
         UNIQUE (provedor_id, versao)
       )
