@@ -120,6 +120,9 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         possuiRadio = total > 0;
+        if (!possuiRadio) {
+          paginaDestaque = 0;
+        }
       });
     } catch (_) {
       // Falha na contagem não deve bloquear a Home.
