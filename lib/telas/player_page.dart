@@ -175,6 +175,22 @@ class _PlayerPageState extends State<PlayerPage> {
     await _iniciarPlayer();
   }
 
+  Future<void> _mudarFila(int direcao) async {
+    final proximoIndice = _indiceFila + direcao;
+    if (_avancandoFila ||
+        proximoIndice < 0 ||
+        proximoIndice >= widget.fila.length) {
+      return;
+    }
+    _avancandoFila = true;
+    _indiceFila = proximoIndice;
+    final proximo = widget.fila[_indiceFila];
+    _tituloAtual = proximo['nome']?.toString() ?? 'Conteúdo';
+    _urlAtual = proximo['url']?.toString() ?? '';
+    _posicaoEmEdicao = null;
+    await _iniciarPlayer();
+  }
+
   Future<void> _alternarReproducao() async {
     final controller = _controller;
 
@@ -323,6 +339,13 @@ class _PlayerPageState extends State<PlayerPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
+                  if (widget.fila.length > 1)
+                    IconButton(
+                      tooltip: 'Conteúdo anterior',
+                      onPressed: _indiceFila > 0 ? () => _mudarFila(-1) : null,
+                      icon: const Icon(Icons.skip_previous,
+                          color: Colors.white, size: 30),
+                    ),
                   IconButton(
                     tooltip: 'Voltar 10 segundos',
                     onPressed: aoVivo
@@ -360,6 +383,15 @@ class _PlayerPageState extends State<PlayerPage> {
                       size: 32,
                     ),
                   ),
+                  if (widget.fila.length > 1)
+                    IconButton(
+                      tooltip: 'Próximo conteúdo',
+                      onPressed: _indiceFila + 1 < widget.fila.length
+                          ? () => _mudarFila(1)
+                          : null,
+                      icon: const Icon(Icons.skip_next,
+                          color: Colors.white, size: 30),
+                    ),
                 ],
               ),
               if (aoVivo)
