@@ -939,6 +939,50 @@ class BancoDados {
     );
   }
 
+  /// Busca apenas episódios relacionados a uma série específica.
+  /// A ordenação converte temporada e episódio para números.
+  Future<List<Map<String, Object?>>> buscarEpisodiosSerie({
+    required int catalogoId,
+    required String tituloBase,
+    String provedorId = 'padrao',
+    String? grupo,
+    int limite = 1000,
+  }) async {
+    if (tituloBase.trim().isEmpty || limite <= 0) {
+      throw ArgumentError('Identificação da série ou limite inválido.');
+    }
+    final db = await database;
+    final condicoes = <String>[
+      'catalogo_id = ?',
+      'provedor_id = ?',
+      'tipo = ?',
+      'nome LIKE ?',
+    ];
+    final argumentos = <Object?>[
+      catalogoId,
+      provedorId,
+      'serie',
+      '${tituloBase.trim()}%',
+    ];
+    if (grupo != null && grupo.isNotEmpty) {
+      condicoes.add('grupo = ?');
+      argumentos.add(grupo);
+    }
+    return db.rawQuery(
+      '''
+      SELECT *
+      FROM $_tabela
+      WHERE ${condicoes.join(' AND ')}
+      ORDER BY
+        CAST(COALESCE(temporada, '0') AS INTEGER) ASC,
+        CAST(COALESCE(episodio, '0') AS INTEGER) ASC,
+        id ASC
+      LIMIT ?
+      ''',
+      [...argumentos, limite],
+    );
+  }
+
   Future<int> contarItens({
     String provedorId = 'padrao',
     String? tipo,
