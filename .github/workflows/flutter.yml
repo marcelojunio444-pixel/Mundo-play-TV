@@ -236,6 +236,9 @@ jobs:
                   getByName("debug") {
                       applicationIdSuffix = ".preview"
                   }
+                  getByName("release") {
+                      applicationIdSuffix = ".preview"
+                  }
               ''',
               1,
           )
@@ -264,6 +267,9 @@ jobs:
                   debug {
                       applicationIdSuffix ".preview"
                   }
+                  release {
+                      applicationIdSuffix ".preview"
+                  }
               ''',
               1,
           )
@@ -271,12 +277,31 @@ jobs:
           PY
           fi
 
-      - name: Gerar APK de teste isolado
-        run: flutter build apk --debug
+      - name: Gerar APK otimizado de teste isolado
+        run: flutter build apk --release
+
+      - name: Validar pacote, assinatura e tamanho do APK
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$AAPT" ] || [ -z "$APKSIGNER" ]; then
+            echo "::error::Ferramentas Android de validação não encontradas."
+            exit 1
+          fi
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.mundoplaytv.preview'"
+          "$APKSIGNER" verify "$APK"
+          TAMANHO="$(stat -c%s "$APK")"
+          if [ "$TAMANHO" -gt 104857600 ]; then
+            echo "::error::APK de teste ultrapassou 100 MiB."
+            exit 1
+          fi
+          echo "APK validado: pacote preview, assinatura válida, tamanho $TAMANHO bytes."
 
       - name: Disponibilizar APK para teste
         uses: actions/upload-artifact@v4
         with:
           name: mundo-play-tv-apk-teste
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
