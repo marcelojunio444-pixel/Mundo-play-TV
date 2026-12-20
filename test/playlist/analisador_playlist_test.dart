@@ -204,8 +204,9 @@ https://exemplo.com/conteudo/arquivo
 ''';
 
       final resultado = analisador.analisar(playlist);
-      final item = resultado.naoClassificados.single;
+      final item = resultado.canais.single;
 
+      expect(item.tipo, TipoConteudo.canal);
       expect(item.tvgId, 'canal.teste');
       expect(item.tvgName, 'Nome, alternativo');
       expect(item.grupo, 'Categoria, especial');
