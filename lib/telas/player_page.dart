@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ class PlayerPage extends StatefulWidget {
   final String tipo;
   final List<Map<String, Object?>> fila;
   final int indiceInicial;
+  final Map<String, String> httpHeaders;
 
   const PlayerPage({
     super.key,
@@ -20,6 +22,7 @@ class PlayerPage extends StatefulWidget {
     this.tipo = 'canal',
     this.fila = const [],
     this.indiceInicial = 0,
+    this.httpHeaders = const {},
   });
 
   @override
@@ -32,6 +35,7 @@ class _PlayerPageState extends State<PlayerPage> {
   late String _urlAtual;
   late String _tituloAtual;
   late int _indiceFila;
+  late Map<String, String> _cabecalhosAtuais;
   bool _avancandoFila = false;
 
   bool _carregando = true;
@@ -52,6 +56,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _urlAtual = widget.url;
     _tituloAtual = widget.titulo;
     _indiceFila = widget.indiceInicial;
+    _cabecalhosAtuais = Map<String, String>.from(widget.httpHeaders);
     _iniciarPlayer();
   }
 
@@ -63,9 +68,41 @@ class _PlayerPageState extends State<PlayerPage> {
       _urlAtual = widget.url;
       _tituloAtual = widget.titulo;
       _indiceFila = widget.indiceInicial;
+      _cabecalhosAtuais = Map<String, String>.from(widget.httpHeaders);
       _posicaoEmEdicao = null;
       _iniciarPlayer();
     }
+  }
+
+  Map<String, String> _extrairCabecalhos(String atributosJson) {
+    final resultado = <String, String>{};
+    try {
+      final dados = jsonDecode(atributosJson);
+      if (dados is! Map) return resultado;
+      for (final entrada in dados.entries) {
+        final chave = entrada.key.toString().trim().toLowerCase();
+        final valor = entrada.value?.toString().trim() ?? '';
+        if (valor.isEmpty) continue;
+        final nome = chave.startsWith('http-')
+            ? chave.substring(5)
+            : chave;
+        final partes = nome.split(RegExp(r'[-_]+'));
+        final cabecalho = partes
+            .map((parte) => parte.isEmpty
+                ? ''
+                : '${parte[0].toUpperCase()}${parte.substring(1)}')
+            .join('-');
+        if (cabecalho.isNotEmpty &&
+            (chave.startsWith('http-') ||
+                const {'user-agent', 'referer', 'referrer', 'origin',
+                  'cookie', 'authorization'}.contains(chave))) {
+          resultado[cabecalho == 'Referrer' ? 'Referer' : cabecalho] = valor;
+        }
+      }
+    } catch (_) {
+      // Metadados de cabeçalho inválidos não bloqueiam o player.
+    }
+    return resultado;
   }
 
   Future<void> _iniciarPlayer() async {
@@ -99,7 +136,10 @@ class _PlayerPageState extends State<PlayerPage> {
         throw Exception('Endereço de vídeo inválido.');
       }
 
-      novoController = VideoPlayerController.networkUrl(uri);
+      novoController = VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: _cabecalhosAtuais,
+      );
 
       _controller = novoController;
       novoController.addListener(_atualizarEstado);
@@ -178,6 +218,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _indiceFila++;
     final proximo = widget.fila[_indiceFila];
     _tituloAtual = proximo['nome']?.toString() ?? 'Próximo episódio';
+    _cabecalhosAtuais = _extrairCabecalhos(
+      proximo['atributos']?.toString() ?? '{}',
+    );
     _urlAtual = proximo['url']?.toString() ?? '';
     _posicaoEmEdicao = null;
     await _iniciarPlayer();
