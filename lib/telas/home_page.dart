@@ -725,8 +725,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
     if (carregando && !reiniciar) return;
 
-    if (!temMais && !reiniciar) return;
-
     final id = catalogoIdAtual;
 
     if (id == null) {
