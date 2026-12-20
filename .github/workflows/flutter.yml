@@ -142,8 +142,11 @@ jobs:
 
           path = pathlib.Path(sys.argv[1])
           source = path.read_text()
-          if "create(\"release\")" not in source and "release {" not in source:
-              signing = """
+          is_kotlin = path.suffix == ".kts"
+
+          if "signingConfigs {" not in source:
+              if is_kotlin:
+                  signing = """
               signingConfigs {
                   create("release") {
                       storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
@@ -152,28 +155,33 @@ jobs:
                       keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
                   }
               }
-              """
-              match = re.search(r"(?m)^android\\s*\\{", source)
+          """
+              else:
+                  signing = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          """
+              match = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
               if not match:
-                  raise SystemExit("Bloco android não encontrado no Gradle.")
-              insert_at = match.end()
-              source = source[:insert_at] + "\n" + signing + source[insert_at:]
+                  raise SystemExit("Bloco buildTypes não encontrado no Gradle.")
+              source = source[:match.start()] + signing + "\\n" + source[match.start():]
 
-          source, replacements = re.subn(
-              r"signingConfig\\s*=\\s*signingConfigs\\.getByName\\(\\"debug\\"\\)",
-              'signingConfig = signingConfigs.getByName("release")',
-              source,
-              count=1,
-          )
-          if replacements == 0:
-              source, replacements = re.subn(
-                  r"signingConfig\\s+signingConfigs\\.debug",
-                  "signingConfig signingConfigs.release",
-                  source,
-                  count=1,
-              )
-          if replacements == 0:
-              raise SystemExit("Não foi possível substituir a assinatura debug do build release.")
+          if is_kotlin:
+              old = 'signingConfig = signingConfigs.getByName("debug")'
+              new = 'signingConfig = signingConfigs.getByName("release")'
+          else:
+              old = "signingConfig signingConfigs.debug"
+              new = "signingConfig signingConfigs.release"
+
+          if old not in source:
+              raise SystemExit("Assinatura debug padrão não encontrada; build interrompido por segurança.")
+          source = source.replace(old, new, 1)
           path.write_text(source)
           print(f"Assinatura release configurada em {path}")
           PY
