@@ -1,14 +1,10 @@
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../banco_dados.dart';
-import '../playlist/auditor_bruto_playlist.dart';
-import '../playlist/auditorias_page.dart';
 import '../playlist/sincronizador_playlist.dart';
 import 'home_page.dart';
 
@@ -193,35 +189,6 @@ class _LoginPageState extends State<LoginPage> {
         (uri.scheme == 'http' || uri.scheme == 'https');
   }
 
-  Future<void> consultarAuditorias() async {
-    if (processando) return;
-
-    try {
-      final documentos = await getApplicationDocumentsDirectory();
-
-      if (!mounted) return;
-
-      final diretorioAuditorias = Directory(
-        '${documentos.path}${Platform.pathSeparator}auditorias',
-      );
-
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => AuditoriasPage(
-            diretorioAuditorias: diretorioAuditorias,
-          ),
-        ),
-      );
-    } catch (erro) {
-      if (mounted) {
-        mostrarMensagem(
-          'Não foi possível abrir as auditorias: $erro',
-        );
-      }
-    }
-  }
-
   Future<void> entrar() async {
     if (processando) return;
 
@@ -274,74 +241,6 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          processando = false;
-        });
-      }
-    }
-  }
-
-  Future<void> auditarLista() async {
-    if (processando) return;
-
-    if (!usarM3U) {
-      mostrarMensagem(
-        'Selecione o modo LISTA M3U para realizar a auditoria.',
-      );
-      return;
-    }
-
-    final endereco = m3uController.text.trim();
-
-    if (endereco.isEmpty) {
-      mostrarMensagem(
-        'Informe o endereço da lista M3U.',
-      );
-      return;
-    }
-
-    if (!_validarEnderecoM3U(endereco)) {
-      mostrarMensagem(
-        'Informe uma URL M3U válida, iniciando com http:// ou https://.',
-      );
-      return;
-    }
-
-    setState(() {
-      processando = true;
-    });
-
-    final auditor = AuditorBrutoPlaylist();
-
-    try {
-      final documentos = await getApplicationDocumentsDirectory();
-
-      final diretorioAuditorias = Directory(
-        '${documentos.path}${Platform.pathSeparator}auditorias',
-      );
-
-      final resultado = await auditor.auditar(
-        endereco: endereco,
-        diretorio: diretorioAuditorias,
-      );
-
-      if (!mounted) return;
-
-      mostrarMensagem(
-        'Auditoria ${resultado.status}: '
-        '${resultado.totalRegistros} registros. '
-        'Relatórios salvos em ${resultado.diretorio}',
-      );
-    } catch (erro) {
-      if (mounted) {
-        mostrarMensagem(
-          'Não foi possível executar a auditoria: $erro',
-        );
-      }
-    } finally {
-      auditor.dispose();
-
       if (mounted) {
         setState(() {
           processando = false;
@@ -621,58 +520,6 @@ class _LoginPageState extends State<LoginPage> {
                         letterSpacing: 1,
                       ),
                     ),
-            ),
-          ),
-          if (usarM3U) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 52,
-              child: OutlinedButton.icon(
-                onPressed: processando ? null : auditarLista,
-                icon: const Icon(
-                  Icons.fact_check_outlined,
-                  color: verde,
-                ),
-                label: const Text(
-                  'AUDITAR LISTA',
-                  style: TextStyle(
-                    color: verde,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: verde),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 52,
-            child: OutlinedButton.icon(
-              onPressed: processando ? null : consultarAuditorias,
-              icon: const Icon(
-                Icons.folder_open_outlined,
-                color: verde,
-              ),
-              label: const Text(
-                'CONSULTAR AUDITORIAS',
-                style: TextStyle(
-                  color: verde,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: verde),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
             ),
           ),
           const SizedBox(height: 18),
