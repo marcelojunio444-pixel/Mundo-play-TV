@@ -1517,9 +1517,13 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
 
   Future<void> _salvarPin() async {
     final valor = _pin.text.trim();
-    if (!RegExp(r'^[0-9]{4,6}.hasMatch(valor)) {
+    final numerico = valor.codeUnits.every((codigo) =>
+        codigo >= 48 && codigo <= 57);
+    if (valor.length < 4 || valor.length > 6 || !numerico) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Use um PIN numérico de 4 a 6 dígitos.')),
+        const SnackBar(content: Text(
+          'Use um PIN numérico de 4 a 6 dígitos.',
+        )),
       );
       return;
     }
@@ -1528,7 +1532,9 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     await _verificarPin();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN parental salvo com segurança.')),
+        const SnackBar(content: Text(
+          'PIN parental salvo com segurança.',
+        )),
       );
     }
   }
@@ -1553,88 +1559,18 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                const Text('CONTROLE PARENTAL',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    )),
-                const SizedBox(height: 8),
-                Text(
-                  _possuiPin
-                      ? 'PIN parental configurado.'
-                      : 'Nenhum PIN configurado. Conteúdos de grupos adultos permanecerão bloqueados.',
-                  style: const TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _pin,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Novo PIN (4 a 6 dígitos)',
-                    labelStyle: TextStyle(color: Colors.white60),
-                    filled: true,
-                    fillColor: Color(0xFF151529),
+                const Text(
+                  'CONTROLE PARENTAL',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: _salvarPin,
-                  child: Text(_possuiPin ? 'Atualizar PIN' : 'Salvar PIN'),
-                ),
-              ],
-            ),
-    );
-  }
-}
-).hasMatch(valor)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Use um PIN numérico de 4 a 6 dígitos.')),
-      );
-      return;
-    }
-    await _armazenamento.write(key: _chavePin, value: valor);
-    _pin.clear();
-    await _verificarPin();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN parental salvo com segurança.')),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _pin.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF090914),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF090914),
-        foregroundColor: Colors.white,
-        title: const Text('Configurações'),
-      ),
-      body: _carregando
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                const Text('CONTROLE PARENTAL',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    )),
                 const SizedBox(height: 8),
                 Text(
                   _possuiPin
                       ? 'PIN parental configurado.'
-                      : 'Nenhum PIN configurado. Conteúdos de grupos adultos permanecerão bloqueados.',
+                      : 'Sem PIN. Conteúdos de grupos adultos permanecerão bloqueados.',
                   style: const TextStyle(color: Colors.white70),
                 ),
                 const SizedBox(height: 16),
