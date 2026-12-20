@@ -169,6 +169,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
       if (!mounted || tentativaAtual != _tentativa) return;
 
+      _avancandoFila = false;
       setState(() {
         _carregando = false;
         _erro = 'Não foi possível reproduzir este conteúdo.\n$e';
@@ -197,7 +198,10 @@ class _PlayerPageState extends State<PlayerPage> {
 
     final valor = controller.value;
 
-    if (valor.isCompleted && !_avancandoFila &&
+    // Avanço automático só é válido para episódios de séries.
+    if (widget.tipo == 'serie' &&
+        valor.isCompleted &&
+        !_avancandoFila &&
         _indiceFila + 1 < widget.fila.length) {
       unawaited(_reproduzirProximoEpisodio());
       return;
@@ -600,13 +604,13 @@ class _PlayerPageState extends State<PlayerPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-        body: Center(
-          child: _carregando
-              ? const CircularProgressIndicator(
-                  color: verde,
-                )
-              : _erro != null
-                  ? Padding(
+        body: _carregando
+            ? const Center(
+                child: CircularProgressIndicator(color: verde),
+              )
+            : _erro != null
+                ? Center(
+                    child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -620,46 +624,65 @@ class _PlayerPageState extends State<PlayerPage> {
                           Text(
                             _erro!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                            ),
+                            style: const TextStyle(color: Colors.white70),
                           ),
                           const SizedBox(height: 20),
                           ElevatedButton(
                             onPressed: _iniciarPlayer,
-                            child: const Text(
-                              'Tentar novamente',
-                            ),
+                            child: const Text('Tentar novamente'),
                           ),
                         ],
                       ),
-                    )
-                  : pronto
-                      ? Column(
-                          mainAxisAlignment:
-                              MainAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Center(
-                                child: AspectRatio(
-                                  aspectRatio:
-                                      controller.value.aspectRatio > 0
-                                          ? controller.value.aspectRatio
-                                          : 16 / 9,
-                                  child: VideoPlayer(controller),
+                    ),
+                  )
+                : pronto
+                    ? _telaCheia
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Colors.black),
+                              Center(
+                                child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: SizedBox(
+                                    width: controller.value.size.width > 0
+                                        ? controller.value.size.width
+                                        : 16,
+                                    height: controller.value.size.height > 0
+                                        ? controller.value.size.height
+                                        : 9,
+                                    child: VideoPlayer(controller),
+                                  ),
                                 ),
                               ),
-                            ),
-                            _construirControles(controller),
-                          ],
-                        )
-                      : const Text(
+                              Align(
+                                alignment: Alignment.bottomCenter,
+                                child: _construirControles(controller),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              Expanded(
+                                child: Center(
+                                  child: AspectRatio(
+                                    aspectRatio:
+                                        controller.value.aspectRatio > 0
+                                            ? controller.value.aspectRatio
+                                            : 16 / 9,
+                                    child: VideoPlayer(controller),
+                                  ),
+                                ),
+                              ),
+                              _construirControles(controller),
+                            ],
+                          )
+                    : const Center(
+                        child: Text(
                           'Não foi possível iniciar o player.',
-                          style: TextStyle(
-                            color: Colors.white,
-                          ),
+                          style: TextStyle(color: Colors.white),
                         ),
-        ),
+                      ),
       ),
     );
   }
