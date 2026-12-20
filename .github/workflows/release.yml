@@ -172,7 +172,7 @@ jobs:
 
           if "signingConfigs" not in source:
               source = source.replace("buildTypes {", config + "\nbuildTypes {", 1)
-          pattern = r'(release\s*\{)'
+          pattern = r'((?:getByName\("release"\)|release)\s*\{)'
           source, count = re.subn(
               pattern,
               lambda match: match.group(1) + "\n            " + assignment,
