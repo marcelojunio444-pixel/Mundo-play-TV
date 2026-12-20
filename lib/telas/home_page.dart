@@ -288,6 +288,13 @@ class _HomePageState extends State<HomePage> {
 
     if (nome == 'Início') return;
 
+    if (nome == 'Favoritos' || nome == 'Histórico') {
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => ListaUsuarioPage(historico: nome == 'Histórico'),
+      ));
+      return;
+    }
+
     if (categorias.any((item) => item['nome'] == nome)) {
       abrirCatalogo(nome);
       return;
@@ -306,6 +313,7 @@ class _HomePageState extends State<HomePage> {
       {'nome': 'Séries', 'icone': Icons.video_library},
       if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
+      {'nome': 'Histórico', 'icone': Icons.history},
       {'nome': 'Configurações', 'icone': Icons.settings},
     ];
 
@@ -629,6 +637,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
       TextEditingController();
 
   final List<Map<String, Object?>> itens = [];
+  final Set<String> _urlsFavoritas = {};
 
   int? catalogoIdAtual;
   int ultimoIdCarregado = 0;
@@ -647,6 +656,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
     catalogoIdAtual = widget.catalogoId;
 
     carregarItens();
+    _carregarFavoritos();
 
     widget.catalogoDefinitivo.then(
       _aplicarCatalogoDefinitivo,
@@ -745,6 +755,39 @@ class _CatalogoPageState extends State<CatalogoPage> {
         carregando = false;
       });
     }
+  }
+
+  Future<void> _carregarFavoritos() async {
+    try {
+      final urls = await banco.obterUrlsFavoritas();
+      if (!mounted) return;
+      setState(() {
+        _urlsFavoritas
+          ..clear()
+          ..addAll(urls);
+      });
+    } catch (_) {
+      // A falha na consulta de favoritos não bloqueia o catálogo.
+    }
+  }
+
+  Future<void> _alternarFavorito(Map<String, Object?> item) async {
+    final url = item['url']?.toString() ?? '';
+    if (url.isEmpty) return;
+    final nome = item['nome']?.toString() ?? 'Conteúdo';
+    final novoEstado = await banco.alternarFavorito(
+      url: url,
+      nome: nome,
+      tipo: widget.tipo,
+    );
+    if (!mounted) return;
+    setState(() {
+      if (novoEstado) {
+        _urlsFavoritas.add(url);
+      } else {
+        _urlsFavoritas.remove(url);
+      }
+    });
   }
 
   void pesquisar() {
@@ -938,9 +981,25 @@ class _CatalogoPageState extends State<CatalogoPage> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white54),
               ),
-        trailing: const Icon(
-          Icons.play_circle_outline,
-          color: Colors.white54,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: _urlsFavoritas.contains(item['url']?.toString())
+                  ? 'Remover dos favoritos'
+                  : 'Adicionar aos favoritos',
+              onPressed: () => _alternarFavorito(item),
+              icon: Icon(
+                _urlsFavoritas.contains(item['url']?.toString())
+                    ? Icons.favorite
+                    : Icons.favorite_border,
+                color: _urlsFavoritas.contains(item['url']?.toString())
+                    ? Colors.pinkAccent
+                    : Colors.white54,
+              ),
+            ),
+            const Icon(Icons.play_circle_outline, color: Colors.white54),
+          ],
         ),
         onTap: () {
           final url = item['url']?.toString().trim() ?? '';
@@ -1103,6 +1162,144 @@ class _CatalogoPageState extends State<CatalogoPage> {
                           ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Lista de favoritos ou histórico, sempre consultando o catálogo ativo.
+class ListaUsuarioPage extends StatefulWidget {
+  final bool historico;
+
+  const ListaUsuarioPage({super.key, required this.historico});
+
+  @override
+  State<ListaUsuarioPage> createState() => _ListaUsuarioPageState();
+}
+
+class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
+  final BancoDados _banco = BancoDados();
+  late Future<List<Map<String, Object?>>> _itens;
+
+  @override
+  void initState() {
+    super.initState();
+    _itens = _carregar();
+  }
+
+  Future<List<Map<String, Object?>>> _carregar() {
+    return widget.historico
+        ? _banco.listarHistorico()
+        : _banco.listarFavoritos();
+  }
+
+  Future<void> _atualizar() async {
+    setState(() {
+      _itens = _carregar();
+    });
+  }
+
+  Future<void> _removerFavorito(Map<String, Object?> item) async {
+    await _banco.alternarFavorito(
+      url: item['url']?.toString() ?? '',
+      nome: item['nome']?.toString() ?? 'Conteúdo',
+      tipo: item['tipo']?.toString() ?? 'canal',
+    );
+    await _atualizar();
+  }
+
+  @override
+  void dispose() {
+    _banco.fechar();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF090914),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF090914),
+        foregroundColor: Colors.white,
+        title: Text(widget.historico ? 'Histórico' : 'Favoritos'),
+        actions: [
+          IconButton(
+            onPressed: _atualizar,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: _itens,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Não foi possível carregar esta lista.',
+                  style: TextStyle(color: Colors.white70)),
+            );
+          }
+          final itens = snapshot.data ?? const [];
+          if (itens.isEmpty) {
+            return Center(
+              child: Text(
+                widget.historico
+                    ? 'Nenhum conteúdo reproduzido ainda.'
+                    : 'Você ainda não adicionou favoritos.',
+                style: const TextStyle(color: Colors.white60),
+              ),
+            );
+          }
+          return ListView.builder(
+            itemCount: itens.length,
+            itemBuilder: (context, index) {
+              final item = itens[index];
+              final nome = item['nome']?.toString() ?? 'Conteúdo';
+              final url = item['url']?.toString() ?? '';
+              final tipo = item['tipo']?.toString() ?? 'canal';
+              return ListTile(
+                leading: Icon(
+                  tipo == 'filme'
+                      ? Icons.movie
+                      : tipo == 'serie'
+                          ? Icons.video_library
+                          : tipo == 'radio'
+                              ? Icons.radio
+                              : Icons.live_tv,
+                  color: const Color(0xFF00E5A0),
+                ),
+                title: Text(nome,
+                    style: const TextStyle(color: Colors.white)),
+                subtitle: widget.historico
+                    ? Text(
+                        'Reproduções: ${item['reproducoes'] ?? 1}',
+                        style: const TextStyle(color: Colors.white54),
+                      )
+                    : null,
+                trailing: widget.historico
+                    ? null
+                    : IconButton(
+                        tooltip: 'Remover favorito',
+                        onPressed: () => _removerFavorito(item),
+                        icon: const Icon(Icons.favorite,
+                            color: Colors.pinkAccent),
+                      ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PlayerPage(
+                      titulo: nome,
+                      url: url,
+                      tipo: tipo,
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
