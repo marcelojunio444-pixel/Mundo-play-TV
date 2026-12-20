@@ -69,7 +69,7 @@ jobs:
           )
           source, app = re.subn(
               r'applicationId\s*=\s*["\'][^"\']+["\']',
-              'applicationId = "com.mundoplaytv"',
+              'applicationId = "com.mundoplaytv.next"',
               source,
               count=1,
           )
