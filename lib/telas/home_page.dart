@@ -1040,6 +1040,10 @@ class _CatalogoPageState extends State<CatalogoPage> {
                 titulo: nome,
                 url: url,
                 tipo: widget.tipo,
+                fila: (widget.tipo == 'canal' || widget.tipo == 'radio')
+                    ? List<Map<String, Object?>>.from(itens)
+                    : const [],
+                indiceInicial: itens.indexOf(item),
               ),
             ),
           );
