@@ -772,6 +772,341 @@ class _CatalogoPageState extends State<CatalogoPage> {
     }
   }
 
+  Future<void> abrirDetalhes(Map<String, Object?> item) async {
+    final nome = item['nome']?.toString() ?? 'Conteúdo';
+    final url = item['url']?.toString() ?? '';
+    final grupo = item['grupo']?.toString() ?? '';
+
+    if (widget.tipo == 'filme') {
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: painel,
+        builder: (context) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.movie, color: verde, size: 42),
+                const SizedBox(height: 12),
+                Text(nome, style: const TextStyle(
+                  color: Colors.white, fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                )),
+                if (grupo.isNotEmpty) Text(grupo,
+                  style: const TextStyle(color: Colors.white60)),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => PlayerPage(titulo: nome, url: url),
+                    ));
+                  },
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Reproduzir filme'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final base = nome
+        .replaceAll(RegExp('S[0-9]{1,2}[ ._-]*EP?[0-9]{1,3}',
+            caseSensitive: false), '')
+        .replaceAll(RegExp('T[0-9]{1,2}[ ._-]*EP?[0-9]{1,3}',
+            caseSensitive: false), '')
+        .replaceAll(RegExp('[0-9]{1,2}[ ]*[xX][ ]*[0-9]{1,3}'), '')
+        .replaceAll(RegExp('[-_. ]+
+    final nome = item['nome']?.toString() ?? 'Sem nome';
+    final grupo = item['grupo']?.toString() ?? '';
+    final temporada = item['temporada']?.toString() ?? '';
+    final episodio = item['episodio']?.toString() ?? '';
+
+    String detalhe = grupo;
+
+    if (widget.tipo == 'serie') {
+      final partes = <String>[];
+
+      if (temporada.isNotEmpty) {
+        partes.add('Temporada $temporada');
+      }
+
+      if (episodio.isNotEmpty) {
+        partes.add('Episódio $episodio');
+      }
+
+      if (partes.isNotEmpty) {
+        detalhe = partes.join(' • ');
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: painel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: ListTile(
+        leading: Icon(
+          _iconeTipo(),
+          color: verde,
+          size: 30,
+        ),
+        title: Text(
+          nome,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: detalhe.isEmpty
+            ? null
+            : Text(
+                detalhe,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54),
+              ),
+        trailing: const Icon(
+          Icons.play_circle_outline,
+          color: Colors.white54,
+        ),
+        onTap: () {
+          final url = item['url']?.toString().trim() ?? '';
+          if (url.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text(
+                'Endereço de reprodução não encontrado.',
+              )),
+            );
+            return;
+          }
+          if (widget.tipo == 'filme' || widget.tipo == 'serie') {
+            unawaited(abrirDetalhes(item));
+          } else {
+            Navigator.push(context, MaterialPageRoute(
+              builder: (_) => PlayerPage(titulo: nome, url: url),
+            ));
+          }
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    pesquisaController.dispose();
+    unawaited(banco.fechar());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: fundo,
+      appBar: AppBar(
+        backgroundColor: fundo,
+        foregroundColor: Colors.white,
+        title: Text(widget.titulo),
+        actions: [
+          IconButton(
+            tooltip: 'Atualizar lista',
+            onPressed: () {
+              carregarItens(reiniciar: true);
+            },
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: pesquisaController,
+              style: const TextStyle(color: Colors.white),
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => pesquisar(),
+              decoration: InputDecoration(
+                hintText:
+                    'Buscar ${widget.titulo.toLowerCase()}...',
+                hintStyle:
+                    const TextStyle(color: Colors.white38),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  color: verde,
+                ),
+                suffixIcon: IconButton(
+                  icon: const Icon(
+                    Icons.arrow_forward,
+                    color: verde,
+                  ),
+                  onPressed: pesquisar,
+                ),
+                filled: true,
+                fillColor: painel,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: erro != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            erro!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: () {
+                              carregarItens(reiniciar: true);
+                            },
+                            child: const Text('Tentar novamente'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : itens.isEmpty && carregando
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          color: verde,
+                        ),
+                      )
+                    : itens.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Nenhum conteúdo encontrado. '
+                              'Atualize a lista para verificar novos itens.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white54,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(16),
+                            itemCount:
+                                itens.length + (temMais ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index < itens.length) {
+                                return construirItem(itens[index]);
+                              }
+
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                child: Center(
+                                  child: carregando
+                                      ? const CircularProgressIndicator(
+                                          color: verde,
+                                        )
+                                      : ElevatedButton(
+                                          onPressed: carregarItens,
+                                          child: const Text(
+                                            'Carregar mais',
+                                          ),
+                                        ),
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+), '')
+        .trim();
+
+    final episodios = await banco.buscarEpisodiosSerie(
+      catalogoId: catalogoIdAtual!,
+      tituloBase: base,
+      grupo: grupo.isEmpty ? null : grupo,
+    );
+
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: painel,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.78,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(base.isEmpty ? nome : base,
+                  style: const TextStyle(
+                    color: Colors.white, fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  )),
+              ),
+              Expanded(
+                child: episodios.isEmpty
+                    ? const Center(child: Text(
+                        'Nenhum episódio relacionado foi encontrado.',
+                        style: TextStyle(color: Colors.white70)))
+                    : ListView.builder(
+                        itemCount: episodios.length,
+                        itemBuilder: (context, index) {
+                          final episodio = episodios[index];
+                          final titulo = episodio['nome']?.toString() ?? 'Episódio';
+                          final endereco = episodio['url']?.toString() ?? '';
+                          final temporada = episodio['temporada']?.toString() ?? '';
+                          final numero = episodio['episodio']?.toString() ?? '';
+                          return ListTile(
+                            leading: const Icon(Icons.play_circle_outline,
+                                color: verde),
+                            title: Text(titulo,
+                                style: const TextStyle(color: Colors.white)),
+                            subtitle: Text([
+                              if (temporada.isNotEmpty) 'Temporada $temporada',
+                              if (numero.isNotEmpty) 'Episódio $numero',
+                            ].join(' • '),
+                              style: const TextStyle(color: Colors.white60)),
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(context, MaterialPageRoute(
+                                builder: (_) => PlayerPage(
+                                  titulo: titulo, url: endereco),
+                              ));
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget construirItem(Map<String, Object?> item) {
     final nome = item['nome']?.toString() ?? 'Sem nome';
     final grupo = item['grupo']?.toString() ?? '';
