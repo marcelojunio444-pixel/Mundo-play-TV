@@ -102,6 +102,10 @@ jobs:
           if app is None:
               raise SystemExit("Elemento application não encontrado.")
 
+          # Muitos provedores IPTV ainda entregam streams HTTP sem TLS.
+          # Sem esta permissão, o Android bloqueia a conexão antes do player.
+          app.set(android + "usesCleartextTraffic", "true")
+
           provider_name = "androidx.core.content.FileProvider"
           if not any(n.get(android + "name") == provider_name for n in app.findall("provider")):
               provider = ET.SubElement(app, "provider", {
