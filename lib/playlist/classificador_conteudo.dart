@@ -528,7 +528,7 @@ class ClassificadorConteudo {
       );
     }
 
-    final identificadorRadio = RegExp(r'\\b(radio|radios|web radio)\\b')
+    final identificadorRadio = RegExp(r'\b(radio|radios|web radio)\b')
         .hasMatch(nomeNormalizado);
     if (identificadorRadio) {
       adicionarPontos(
