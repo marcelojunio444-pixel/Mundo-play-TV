@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -35,6 +36,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   AtualizacaoDisponivel? _atualizacaoDisponivel;
   bool _verificandoAtualizacao = false;
   bool _baixandoAtualizacao = false;
+  File? _apkBaixado;
+  int? _codigoApkBaixado;
 
   bool menuExpandido = true;
   bool carregandoCatalogo = true;
@@ -534,7 +537,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
 
     try {
-      final apk = await _servicoAtualizacao.baixar(atualizacao);
+      File apk;
+      final arquivoEmCache = _apkBaixado;
+      if (_codigoApkBaixado == atualizacao.codigo &&
+          arquivoEmCache != null &&
+          await arquivoEmCache.exists()) {
+        apk = arquivoEmCache;
+      } else {
+        apk = await _servicoAtualizacao.baixar(atualizacao);
+        _apkBaixado = apk;
+        _codigoApkBaixado = atualizacao.codigo;
+      }
       if (!mounted) return;
 
       final abriuInstalador = await _servicoAtualizacao.instalar(apk);
