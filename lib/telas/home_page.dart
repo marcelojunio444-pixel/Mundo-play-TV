@@ -912,7 +912,11 @@ class _CatalogoPageState extends State<CatalogoPage> {
                               Navigator.pop(context);
                               Navigator.push(context, MaterialPageRoute(
                                 builder: (_) => PlayerPage(
-                                  titulo: titulo, url: endereco, tipo: 'serie',
+                                  titulo: titulo,
+                                  url: endereco,
+                                  tipo: 'serie',
+                                  fila: episodios,
+                                  indiceInicial: index,
                                 ),
                               ));
                             },
