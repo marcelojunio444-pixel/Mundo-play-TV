@@ -47,6 +47,41 @@ jobs:
       - name: Gerar estrutura Android
         run: flutter create . --platforms=android --org com.mundoplaytv
 
+      - name: Fixar identidade do aplicativo Android
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import pathlib
+          import re
+
+          candidates = [
+              pathlib.Path("android/app/build.gradle.kts"),
+              pathlib.Path("android/app/build.gradle"),
+          ]
+          gradle = next((path for path in candidates if path.exists()), None)
+          if gradle is None:
+              raise SystemExit("Arquivo Gradle Android não encontrado.")
+
+          source = gradle.read_text()
+          source, namespace_count = re.subn(
+              r'namespace\s*=\s*["\'][^"\']+["\']',
+              'namespace = "com.mundoplaytv"',
+              source,
+              count=1,
+          )
+          source, app_id_count = re.subn(
+              r'applicationId\s*=\s*["\'][^"\']+["\']',
+              'applicationId = "com.mundoplaytv"',
+              source,
+              count=1,
+          )
+          if namespace_count != 1 or app_id_count != 1:
+              raise SystemExit(
+                  "Não foi possível fixar namespace/applicationId em com.mundoplaytv."
+              )
+          gradle.write_text(source)
+          PY
+
       - name: Diagnosticar pubspec
         run: |
           echo "Verificando pubspec.yaml..."
