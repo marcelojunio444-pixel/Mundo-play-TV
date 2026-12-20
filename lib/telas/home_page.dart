@@ -1330,6 +1330,65 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
     });
   }
 
+  Future<void> _abrirItem(Map<String, Object?> item) async {
+    final grupo = item['grupo']?.toString().toLowerCase() ?? '';
+    final restrito = ['adult', 'xxx', '18+', 'erotico', 'erótico']
+        .any((termo) => grupo.contains(termo));
+    if (restrito) {
+      const armazenamento = FlutterSecureStorage();
+      final pinSalvo = await armazenamento.read(
+        key: 'mundo_play_pin_parental',
+      );
+      if (pinSalvo == null || pinSalvo.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(
+              'Conteúdo restrito. Configure um PIN parental nas Configurações.',
+            )),
+          );
+        }
+        return;
+      }
+      final controller = TextEditingController();
+      final valido = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Controle parental'),
+          content: TextField(
+            controller: controller,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(
+                context,
+                controller.text == pinSalvo,
+              ),
+              child: const Text('Confirmar'),
+            ),
+          ],
+        ),
+      );
+      controller.dispose();
+      if (valido != true) return;
+    }
+
+    if (!mounted) return;
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => PlayerPage(
+        titulo: item['nome']?.toString() ?? 'Conteúdo',
+        url: item['url']?.toString() ?? '',
+        tipo: item['tipo']?.toString() ?? 'canal',
+      ),
+    ));
+  }
+
   Future<void> _removerFavorito(Map<String, Object?> item) async {
     await _banco.alternarFavorito(
       url: item['url']?.toString() ?? '',
@@ -1417,16 +1476,7 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
                         icon: const Icon(Icons.favorite,
                             color: Colors.pinkAccent),
                       ),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => PlayerPage(
-                      titulo: nome,
-                      url: url,
-                      tipo: tipo,
-                    ),
-                  ),
-                ),
+                onTap: () => unawaited(_abrirItem(item)),
               );
             },
           );
