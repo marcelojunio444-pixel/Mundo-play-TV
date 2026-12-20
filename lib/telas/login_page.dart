@@ -9,11 +9,8 @@ import '../playlist/sincronizador_playlist.dart';
 import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
-  final bool abrirParaAuditoria;
-
   const LoginPage({
     super.key,
-    this.abrirParaAuditoria = false,
   });
 
   @override
@@ -58,27 +55,25 @@ class _LoginPageState extends State<LoginPage> {
     bool navegouParaHome = false;
 
     try {
-      if (!widget.abrirParaAuditoria) {
-        final catalogoId = await banco.obterCatalogoAtivoId(
-          provedorId: 'padrao',
+      final catalogoId = await banco.obterCatalogoAtivoId(
+        provedorId: 'padrao',
+      );
+
+      if (!mounted) return;
+
+      if (catalogoId != null) {
+        navegouParaHome = true;
+
+        await Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => HomePage(
+              catalogoId: catalogoId,
+            ),
+          ),
         );
 
-        if (!mounted) return;
-
-        if (catalogoId != null) {
-          navegouParaHome = true;
-
-          await Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => HomePage(
-                catalogoId: catalogoId,
-              ),
-            ),
-          );
-
-          return;
-        }
+        return;
       }
 
       await _restaurarDadosAcesso();
