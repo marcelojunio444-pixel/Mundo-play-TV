@@ -4,14 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import '../banco_dados.dart';
+
 class PlayerPage extends StatefulWidget {
   final String titulo;
   final String url;
+  final String tipo;
 
   const PlayerPage({
     super.key,
     required this.titulo,
     required this.url,
+    this.tipo = 'canal',
   });
 
   @override
@@ -20,6 +24,7 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> {
   VideoPlayerController? _controller;
+  final BancoDados _banco = BancoDados();
 
   bool _carregando = true;
   bool _telaCheia = false;
@@ -92,6 +97,12 @@ class _PlayerPageState extends State<PlayerPage> {
       await novoController.play();
 
       if (!mounted || tentativaAtual != _tentativa) return;
+
+      unawaited(_banco.registrarReproducao(
+        url: widget.url,
+        nome: widget.titulo,
+        tipo: widget.tipo,
+      ));
 
       setState(() {
         _carregando = false;
