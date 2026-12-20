@@ -108,90 +108,69 @@ jobs:
       - name: Executar testes
         run: flutter test
 
-      - name: Configurar assinatura permanente do Android
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Preparar APK de teste isolado
         run: |
           set -euo pipefail
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-            echo "::error::Assinatura permanente não configurada. Cadastre os quatro Actions secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS e ANDROID_KEY_PASSWORD. O APK não será gerado com uma chave debug descartável."
-            exit 1
-          fi
-
-          KEYSTORE_PATH="$RUNNER_TEMP/mundo-play-tv-release.jks"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          test -s "$KEYSTORE_PATH"
-          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-
           GRADLE_FILE="android/app/build.gradle.kts"
-          if [ ! -f "$GRADLE_FILE" ]; then
-            GRADLE_FILE="android/app/build.gradle"
-          fi
-          if [ ! -f "$GRADLE_FILE" ]; then
-            echo "::error::Arquivo Gradle do módulo Android não encontrado."
-            exit 1
-          fi
-
-          python3 - "$GRADLE_FILE" <<'PY'
+          if [ -f "$GRADLE_FILE" ]; then
+            python3 - "$GRADLE_FILE" <<'PY'
           import pathlib
-          import re
           import sys
 
           path = pathlib.Path(sys.argv[1])
           source = path.read_text()
-          is_kotlin = path.suffix == ".kts"
-
-          if "signingConfigs {" not in source:
-              if is_kotlin:
-                  signing = """
-              signingConfigs {
-                  create("release") {
-                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
-                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+          marker = "buildTypes {"
+          if marker not in source:
+              raise SystemExit("Bloco buildTypes não encontrado.")
+          if 'applicationIdSuffix = ".preview"' in source:
+              raise SystemExit("Sufixo preview já configurado; evitando duplicação.")
+          source = source.replace(
+              marker,
+              marker + '''
+                  getByName("debug") {
+                      applicationIdSuffix = ".preview"
                   }
-              }
-          """
-              else:
-                  signing = """
-              signingConfigs {
-                  release {
-                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
-                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
-                  }
-              }
-          """
-              match = re.search(r"(?m)^\s*buildTypes\s*\{", source)
-              if not match:
-                  raise SystemExit("Bloco buildTypes não encontrado no Gradle.")
-              source = source[:match.start()] + signing + "\n" + source[match.start():]
-
-          if is_kotlin:
-              old = 'signingConfig = signingConfigs.getByName("debug")'
-              new = 'signingConfig = signingConfigs.getByName("release")'
-          else:
-              old = "signingConfig signingConfigs.debug"
-              new = "signingConfig signingConfigs.release"
-
-          if old not in source:
-              raise SystemExit("Assinatura debug padrão não encontrada; build interrompido por segurança.")
-          source = source.replace(old, new, 1)
+              ''',
+              1,
+          )
           path.write_text(source)
-          print(f"Assinatura release configurada em {path}")
           PY
+          else
+            GRADLE_FILE="android/app/build.gradle"
+            if [ ! -f "$GRADLE_FILE" ]; then
+              echo "::error::Arquivo Gradle do módulo Android não encontrado."
+              exit 1
+            fi
+            python3 - "$GRADLE_FILE" <<'PY'
+          import pathlib
+          import sys
 
-      - name: Gerar APK Android assinado
-        run: flutter build apk --release
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          marker = "buildTypes {"
+          if marker not in source:
+              raise SystemExit("Bloco buildTypes não encontrado.")
+          if 'applicationIdSuffix ".preview"' in source:
+              raise SystemExit("Sufixo preview já configurado; evitando duplicação.")
+          source = source.replace(
+              marker,
+              marker + '''
+                  debug {
+                      applicationIdSuffix ".preview"
+                  }
+              ''',
+              1,
+          )
+          path.write_text(source)
+          PY
+          fi
+
+      - name: Gerar APK de teste isolado
+        run: flutter build apk --debug
 
       - name: Disponibilizar APK para teste
         uses: actions/upload-artifact@v4
         with:
-          name: mundo-play-tv-apk-assinado
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: mundo-play-tv-apk-teste
+          path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 30
