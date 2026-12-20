@@ -73,6 +73,12 @@ class BancoDados {
     return openDatabase(
       caminho,
       version: _versaoBanco,
+      onConfigure: (db) async {
+        // WAL permite leitura do catálogo enquanto a importação grava lotes.
+        await db.execute('PRAGMA journal_mode = WAL');
+        await db.execute('PRAGMA synchronous = NORMAL');
+        await db.execute('PRAGMA busy_timeout = 5000');
+      },
       onCreate: (db, version) async {
         await _criarEstrutura(db);
       },
