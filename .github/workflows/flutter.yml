@@ -20,11 +20,8 @@ jobs:
 
       - name: Identificar versão e commit
         run: |
-          echo "Diretório atual:"
           pwd
-          echo "Commit utilizado:"
           git rev-parse HEAD
-          echo "Arquivos na raiz:"
           ls -la
 
       - name: Preparar Java
@@ -76,42 +73,14 @@ jobs:
               count=1,
           )
           if namespace_count != 1 or app_id_count != 1:
-              raise SystemExit(
-                  "Não foi possível fixar namespace/applicationId do Mundo Play TV."
-              )
+              raise SystemExit("Não foi possível fixar namespace/applicationId.")
           gradle.write_text(source)
           PY
 
-      - name: Diagnosticar pubspec
-        run: |
-          echo "Verificando pubspec.yaml..."
-          if [ ! -f pubspec.yaml ]; then
-            echo "ERRO: pubspec.yaml não encontrado na raiz."
-            exit 1
-          fi
-          echo "Dependências declaradas:"
-          grep -n -A 12 '^dependencies:' pubspec.yaml
-          if ! grep -q 'flutter_secure_storage:' pubspec.yaml; then
-            echo "ERRO: flutter_secure_storage não está declarado."
-            exit 1
-          fi
-          echo "Dependência encontrada no pubspec.yaml."
-
-      - name: Garantir permissão de Internet
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
-            sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
-          fi
-          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
-            echo "ERRO: permissão INTERNET não encontrada no Manifest."
-            exit 1
-          fi
-          echo "Permissão INTERNET confirmada."
-
-      - name: Preparar instalação segura de atualizações
+      - name: Garantir permissões e suporte ao atualizador
         run: |
           set -euo pipefail
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
           python3 <<'PY'
           import pathlib
           import xml.etree.ElementTree as ET
@@ -122,16 +91,19 @@ jobs:
           root = tree.getroot()
           android = "{http://schemas.android.com/apk/res/android}"
 
-          permission = "android.permission.REQUEST_INSTALL_PACKAGES"
-          if not any(node.get(android + "name") == permission for node in root.findall("uses-permission")):
-              ET.SubElement(root, "uses-permission", {android + "name": permission})
+          for permission in (
+              "android.permission.INTERNET",
+              "android.permission.REQUEST_INSTALL_PACKAGES",
+          ):
+              if not any(n.get(android + "name") == permission for n in root.findall("uses-permission")):
+                  ET.SubElement(root, "uses-permission", {android + "name": permission})
 
           app = root.find("application")
           if app is None:
-              raise SystemExit("Elemento application não encontrado no Manifest.")
+              raise SystemExit("Elemento application não encontrado.")
 
           provider_name = "androidx.core.content.FileProvider"
-          if not any(node.get(android + "name") == provider_name for node in app.findall("provider")):
+          if not any(n.get(android + "name") == provider_name for n in app.findall("provider")):
               provider = ET.SubElement(app, "provider", {
                   android + "name": provider_name,
                   android + "authorities": "${applicationId}.fileprovider",
@@ -144,17 +116,14 @@ jobs:
               })
 
           manifest.parent.joinpath("res/xml").mkdir(parents=True, exist_ok=True)
-          manifest.write_text(
-              ET.tostring(root, encoding="unicode", xml_declaration=True),
+          manifest.write_text(ET.tostring(root, encoding="unicode", xml_declaration=True), encoding="utf-8")
+          pathlib.Path("android/app/src/main/res/xml/mundo_play_tv_file_paths.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <files-path name="updates" path="." />\n'
+              '</paths>\n',
               encoding="utf-8",
           )
-
-          paths = pathlib.Path("android/app/src/main/res/xml/mundo_play_tv_file_paths.xml")
-          paths.write_text("""<?xml version="1.0" encoding="utf-8"?>
-          <paths xmlns:android="http://schemas.android.com/apk/res/android">
-              <files-path name="updates" path="." />
-          </paths>
-          """, encoding="utf-8")
           PY
 
           python3 <<'PY'
@@ -166,14 +135,15 @@ jobs:
           ]
           gradle = next((path for path in candidates if path.exists()), None)
           if gradle is None:
-              raise SystemExit("Arquivo Gradle do módulo Android não encontrado.")
-
+              raise SystemExit("Arquivo Gradle Android não encontrado.")
           source = gradle.read_text()
           if "androidx.core:core:" not in source:
-              if gradle.suffix == ".kts":
-                  source += '\ndependencies {\n    implementation("androidx.core:core:1.13.1")\n}\n'
-              else:
-                  source += "\ndependencies {\n    implementation 'androidx.core:core:1.13.1'\n}\n"
+              dep = (
+                  '\ndependencies {\n    implementation("androidx.core:core:1.13.1")\n}\n'
+                  if gradle.suffix == ".kts"
+                  else "\ndependencies {\n    implementation 'androidx.core:core:1.13.1'\n}\n"
+              )
+              source += dep
               gradle.write_text(source)
           PY
 
@@ -186,35 +156,7 @@ jobs:
             echo "MainActivity personalizado ainda não cadastrado."
           fi
 
-      - name: Remover teste padrão incompatível
-        run: rm -f test/widget_test.dart
-
-      - name: Instalar dependências
-        run: flutter pub get
-
-      - name: Confirmar instalação do Secure Storage
-        run: |
-          echo "Verificando dependências resolvidas..."
-          dart pub deps --style=compact
-          if ! dart pub deps --style=compact | grep -F 'flutter_secure_storage'; then
-            echo "ERRO: flutter_secure_storage não foi resolvido."
-            exit 1
-          fi
-          echo "flutter_secure_storage instalado corretamente."
-
-      - name: Formatar código Dart
-        run: dart format lib test
-
-      - name: Verificar formatação Dart
-        run: dart format --output=none --set-exit-if-changed lib test
-
-      - name: Analisar código
-        run: flutter analyze --no-fatal-infos
-
-      - name: Executar testes
-        run: flutter test
-
-      - name: Validar secrets e preparar assinatura estável de teste
+      - name: Preparar assinatura estável opcional
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -222,17 +164,31 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          for value in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!value:-}" ]; then
-              echo "::error::Secret obrigatório ausente: $value. Configure os secrets da chave de assinatura para permitir atualizações do APK de teste sem reinstalação."
-              exit 1
+          values=(ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD)
+          present=0
+          for value in "${values[@]}"; do
+            if [ -n "${!value:-}" ]; then
+              present=$((present + 1))
             fi
           done
+
+          if [ "$present" -eq 0 ]; then
+            echo "Assinatura estável não configurada; usando assinatura debug padrão do Android."
+            echo "SIGNING_MODE=debug" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          if [ "$present" -ne 4 ]; then
+            echo "::error::Configuração parcial de assinatura. Configure os quatro secrets ou remova todos."
+            exit 1
+          fi
+
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
           test -s android/app/release-keystore.jks
           chmod 600 android/app/release-keystore.jks
+          echo "SIGNING_MODE=stable" >> "$GITHUB_ENV"
 
-      - name: Preparar APK de teste isolado
+      - name: Preparar variante de teste
         run: |
           set -euo pipefail
           python3 <<'PY'
@@ -261,10 +217,12 @@ jobs:
                   }
               }
               '''
-              debug = '''
+              preview = '''
                   getByName("debug") {
                       applicationIdSuffix = ".preview"
-                      signingConfig = signingConfigs.getByName("stableTest")
+                      if (System.getenv("SIGNING_MODE") == "stable") {
+                          signingConfig = signingConfigs.getByName("stableTest")
+                      }
                   }
               '''
           else:
@@ -278,19 +236,38 @@ jobs:
                   }
               }
               '''
-              debug = '''
+              preview = '''
                   debug {
                       applicationIdSuffix ".preview"
-                      signingConfig signingConfigs.stableTest
+                      if (System.getenv("SIGNING_MODE") == "stable") {
+                          signingConfig signingConfigs.stableTest
+                      }
                   }
               '''
 
           if "stableTest" not in source:
-              source = source.replace("buildTypes {", config + chr(10) + "buildTypes {", 1)
+              source = source.replace("buildTypes {", config + "\nbuildTypes {", 1)
           if 'applicationIdSuffix = ".preview"' not in source and 'applicationIdSuffix ".preview"' not in source:
-              source = source.replace("buildTypes {", "buildTypes {" + chr(10) + debug, 1)
+              source = source.replace("buildTypes {", "buildTypes {" + preview, 1)
           gradle.write_text(source)
           PY
+
+      - name: Instalar dependências
+        run: |
+          rm -f test/widget_test.dart
+          flutter pub get
+          dart pub deps --style=compact | grep -F 'flutter_secure_storage'
+
+      - name: Formatar e verificar código Dart
+        run: |
+          dart format lib test
+          dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analisar código
+        run: flutter analyze --no-fatal-infos
+
+      - name: Executar testes
+        run: flutter test
 
       - name: Gerar APK de teste ARM64
         env:
@@ -305,18 +282,16 @@ jobs:
           APK="build/app/outputs/flutter-apk/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -n 1)"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
-          if [ -z "$AAPT" ] || [ -z "$APKSIGNER" ]; then
-            echo "::error::Ferramentas Android de validação não encontradas."
-            exit 1
-          fi
+          test -n "$AAPT"
+          test -n "$APKSIGNER"
           "$AAPT" dump badging "$APK" | grep -F "package: name='com.mundoplaytv.next.preview'"
           "$APKSIGNER" verify "$APK"
-          TAMANHO="$(stat -c%s "$APK")"
-          if [ "$TAMANHO" -gt 136314880 ]; then
-            echo "::error::APK de teste ultrapassou 130 MiB."
+          SIZE="$(stat -c%s "$APK")"
+          if [ "$SIZE" -gt 136314880 ]; then
+            echo "::error::APK ultrapassou 130 MiB."
             exit 1
           fi
-          echo "APK validado: pacote preview, assinatura válida, tamanho $TAMANHO bytes."
+          echo "APK validado: pacote preview, assinatura válida, $SIZE bytes."
 
       - name: Disponibilizar APK para teste
         uses: actions/upload-artifact@v4
