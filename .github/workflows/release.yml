@@ -174,19 +174,19 @@ jobs:
           has_release_config = (
               'create("release")' in source
               if gradle.suffix == ".kts"
-              else re.search(r"signingConfigs\\s*\\{\\s*release\\s*\\{", source) is not None
+              else re.search(r"signingConfigs\s*\{\s*release\s*\{", source) is not None
           )
           if not has_release_config:
-              source = source.replace("buildTypes {", config + "\\nbuildTypes {", 1)
+              source = source.replace("buildTypes {", config + "\nbuildTypes {", 1)
 
           build_types = source.find("buildTypes {")
           if build_types < 0:
               raise SystemExit("Bloco buildTypes não encontrado.")
           prefix, build_source = source[:build_types], source[build_types:]
-          pattern = r'((?:getByName\\("release"\\)|release)\\s*\\{)'
+          pattern = r'((?:getByName\("release"\)|release)\s*\{)'
           build_source, count = re.subn(
               pattern,
-              lambda match: match.group(1) + "\\n            " + assignment,
+              lambda match: match.group(1) + "\n            " + assignment,
               build_source,
               count=1,
           )
