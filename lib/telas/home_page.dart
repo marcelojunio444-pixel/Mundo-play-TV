@@ -656,7 +656,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
   final Set<String> _urlsFavoritas = {};
 
   int? catalogoIdAtual;
-  int ultimoIdCarregado = 0;
+  int pagina = 0;
+  int totalItens = 0;
+  final List<int> _cursores = [0];
   int _versaoConsulta = 0;
 
   bool carregando = false;
@@ -689,7 +691,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
       _versaoConsulta++;
       catalogoIdAtual = idDefinitivo;
       itens.clear();
-      ultimoIdCarregado = 0;
+      pagina = 0;
+      totalItens = 0;
+      _cursores..clear()..add(0);
       temMais = idDefinitivo != null;
       carregando = false;
       erro = null;
@@ -711,7 +715,9 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
       setState(() {
         itens.clear();
-        ultimoIdCarregado = 0;
+        pagina = 0;
+        totalItens = 0;
+        _cursores..clear()..add(0);
         temMais = true;
         erro = null;
       });
@@ -740,9 +746,19 @@ class _CatalogoPageState extends State<CatalogoPage> {
     });
 
     try {
+      if (reiniciar || totalItens == 0) {
+        totalItens = await banco.contarItensCatalogoFiltrado(
+          catalogoId: id,
+          provedorId: 'padrao',
+          tipo: widget.tipo,
+          pesquisa: pesquisa.isEmpty ? null : pesquisa,
+        );
+      }
+      final cursor = pagina < _cursores.length ? _cursores[pagina] : null;
+      if (cursor == null) return;
       final novosItens = await banco.buscarProximaPaginaCatalogo(
         catalogoId: id,
-        ultimoId: ultimoIdCarregado,
+        ultimoId: cursor,
         provedorId: 'padrao',
         tipo: widget.tipo,
         pesquisa: pesquisa.isEmpty ? null : pesquisa,
@@ -754,11 +770,16 @@ class _CatalogoPageState extends State<CatalogoPage> {
       }
 
       setState(() {
-        itens.addAll(novosItens);
-        if (novosItens.isNotEmpty) {
-          ultimoIdCarregado = novosItens.last['id'] as int;
+        itens..clear()..addAll(novosItens);
+        if (novosItens.length == tamanhoPagina) {
+          final proximoCursor = novosItens.last['id'] as int;
+          if (_cursores.length == pagina + 1) {
+            _cursores.add(proximoCursor);
+          } else if (_cursores.length > pagina + 1) {
+            _cursores[pagina + 1] = proximoCursor;
+          }
         }
-        temMais = novosItens.length == tamanhoPagina;
+        temMais = (pagina + 1) * tamanhoPagina < totalItens;
         carregando = false;
       });
     } catch (e) {
