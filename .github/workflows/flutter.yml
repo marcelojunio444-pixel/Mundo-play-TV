@@ -236,9 +236,6 @@ jobs:
                   getByName("debug") {
                       applicationIdSuffix = ".preview"
                   }
-                  getByName("release") {
-                      applicationIdSuffix = ".preview"
-                  }
               ''',
               1,
           )
@@ -265,9 +262,6 @@ jobs:
               marker,
               marker + '''
                   debug {
-                      applicationIdSuffix ".preview"
-                  }
-                  release {
                       applicationIdSuffix ".preview"
                   }
               ''',
