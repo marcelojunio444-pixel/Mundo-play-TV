@@ -48,101 +48,84 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   late Future<int?> _catalogoDefinitivo;
 
-  final List<Map<String, dynamic>> destaques = [
-    {
-      'titulo': 'SEU ENTRETENIMENTO',
-      'subtitulo': 'Tudo em um só lugar.',
-      'icone': Icons.live_tv,
-      'cor': const Color(0xFF5625A8),
-    },
-    {
-      'titulo': 'FILMES E SÉRIES',
-      'subtitulo': 'Explore seu catálogo.',
-      'icone': Icons.movie,
-      'cor': const Color(0xFF174A78),
-    },
-    {
-      'titulo': 'TV AO VIVO',
-      'subtitulo': 'Seus canais favoritos.',
-      'icone': Icons.connected_tv,
-      'cor': const Color(0xFF12664F),
-    },
-    {
-      'titulo': 'RÁDIOS',
-      'subtitulo': 'Suas estações favoritas.',
-      'icone': Icons.radio,
-      'cor': const Color(0xFF795548),
-      'tipo': 'radio',
-    },
-  ];
-
   final List<Map<String, dynamic>> categorias = [
-    {
-      'nome': 'TV ao vivo',
-      'descricao': 'Canais de televisão',
-      'icone': Icons.live_tv,
-      'tipo': 'canal',
-    },
-    {
-      'nome': 'Filmes',
-      'descricao': 'Catálogo de filmes',
-      'icone': Icons.movie,
-      'tipo': 'filme',
-    },
-    {
-      'nome': 'Séries',
-      'descricao': 'Temporadas e episódios',
-      'icone': Icons.video_library,
-      'tipo': 'serie',
-    },
-    {
-      'nome': 'Não classificados',
-      'descricao': 'Conteúdos preservados sem classificação segura',
-      'icone': Icons.help_outline,
-      'tipo': 'naoClassificado',
-    },
-    {
-      'nome': 'Rádios',
-      'descricao': 'Estações de rádio',
-      'icone': Icons.radio,
-      'tipo': 'radio',
-    },
+    {'nome': 'TV ao vivo', 'descricao': 'Canais de televisão', 'icone': Icons.live_tv, 'tipo': 'canal'},
+    {'nome': 'Filmes', 'descricao': 'Catálogo de filmes', 'icone': Icons.movie, 'tipo': 'filme'},
+    {'nome': 'Séries', 'descricao': 'Temporadas e episódios', 'icone': Icons.video_library, 'tipo': 'serie'},
+    {'nome': 'Não classificados', 'descricao': 'Conteúdos preservados sem classificação segura', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
+    {'nome': 'Rádios', 'descricao': 'Estações de rádio', 'icone': Icons.radio, 'tipo': 'radio'},
   ];
 
-  List<Map<String, dynamic>> get destaquesDisponiveis {
-    return destaques
-        .where((item) => item['tipo'] != 'radio' || possuiRadio)
-        .toList(growable: false);
-  }
+  final Map<String, int> _contagens = {};
+  List<Map<String, Object?>> _destaquesReais = [];
+  int _versaoResumo = 0;
+  bool _carregandoResumo = false;
 
-  Future<void> _verificarDisponibilidadeRadio(int? id) async {
+  Future<void> _carregarResumoCatalogo(int? id) async {
+    final versao = ++_versaoResumo;
     if (id == null) {
-      if (mounted) {
-        setState(() {
-          possuiRadio = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _contagens.clear();
+        _destaquesReais = [];
+        _carregandoResumo = false;
+        possuiRadio = false;
+      });
       return;
     }
-
+    if (mounted) setState(() => _carregandoResumo = true);
     try {
-      final total = await banco.contarItensCatalogo(
-        catalogoId: id,
-        provedorId: 'padrao',
-        tipo: 'radio',
+      const tipos = ['canal', 'filme', 'serie', 'radio', 'naoClassificado'];
+      final totais = await Future.wait<int>(
+        tipos.map((tipo) => banco.contarItensCatalogo(
+          catalogoId: id, provedorId: 'padrao', tipo: tipo,
+        )),
       );
-
-      if (!mounted) return;
-
+      final resultados = await Future.wait<List<Map<String, Object?>>>(
+        [
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'filme', limite: 8),
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'serie', limite: 8),
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'canal', limite: 4),
+        ],
+      );
+      final destaques = <Map<String, Object?>>[
+        ...resultados[0].map((item) => {...item, '_tipo': 'filme'}),
+        ...resultados[1].map((item) => {...item, '_tipo': 'serie'}),
+        if (resultados[0].isEmpty && resultados[1].isEmpty)
+          ...resultados[2].map((item) => {...item, '_tipo': 'canal'}),
+      ];
+      if (!mounted || versao != _versaoResumo) return;
       setState(() {
-        possuiRadio = total > 0;
-        if (!possuiRadio) {
-          paginaDestaque = 0;
+        for (var i = 0; i < tipos.length; i++) {
+          _contagens[tipos[i]] = totais[i];
         }
+        _destaquesReais = destaques;
+        _carregandoResumo = false;
+        possuiRadio = (_contagens['radio'] ?? 0) > 0;
+        if (!possuiRadio) paginaDestaque = 0;
       });
     } catch (_) {
-      // Falha na contagem não deve bloquear a Home.
+      if (!mounted || versao != _versaoResumo) return;
+      setState(() => _carregandoResumo = false);
     }
+  }
+
+  String _imagemDoItem(Map<String, Object?> item) {
+    try {
+      final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
+      if (bruto is Map) {
+        for (final chave in ['tvg-logo', 'cover', 'cover_big', 'poster', 'stream_icon', 'logo']) {
+          final valor = bruto[chave]?.toString().trim() ?? '';
+          final uri = Uri.tryParse(valor);
+          if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
+            return valor;
+          }
+        }
+      }
+    } catch (_) {
+      // Capa opcional.
+    }
+    return '';
   }
 
   @override
@@ -197,12 +180,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           catalogoAtualId = id;
           carregandoCatalogo = false;
         });
-        unawaited(_verificarDisponibilidadeRadio(id));
+        unawaited(_carregarResumoCatalogo(id));
       } else {
         setState(() {
           carregandoCatalogo = false;
         });
-        unawaited(_verificarDisponibilidadeRadio(catalogoAtualId));
+        unawaited(_carregarResumoCatalogo(catalogoAtualId));
       }
     } catch (e) {
       if (!mounted) return;
@@ -230,7 +213,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         catalogoAtualId = idDefinitivo;
         carregandoCatalogo = false;
       });
-      unawaited(_verificarDisponibilidadeRadio(idDefinitivo));
+      unawaited(_carregarResumoCatalogo(idDefinitivo));
 
       mostrarMensagem(
         'Importação concluída: $total conteúdos.',
@@ -244,7 +227,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         catalogoAtualId = idAnterior;
         carregandoCatalogo = false;
       });
-      unawaited(_verificarDisponibilidadeRadio(idAnterior));
+      unawaited(_carregarResumoCatalogo(idAnterior));
 
       mostrarMensagem(
         idAnterior != null
@@ -333,11 +316,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget construirMenu(bool compacto) {
     final itens = [
       {'nome': 'Início', 'icone': Icons.home_rounded},
-      {'nome': 'TV ao vivo', 'icone': Icons.live_tv},
-      {'nome': 'Filmes', 'icone': Icons.movie},
-      {'nome': 'Séries', 'icone': Icons.video_library},
-      {'nome': 'Não classificados', 'icone': Icons.help_outline},
-      if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio},
+      {'nome': 'TV ao vivo', 'icone': Icons.live_tv, 'tipo': 'canal'},
+      {'nome': 'Filmes', 'icone': Icons.movie, 'tipo': 'filme'},
+      {'nome': 'Séries', 'icone': Icons.video_library, 'tipo': 'serie'},
+      {'nome': 'Não classificados', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
+      if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio, 'tipo': 'radio'},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Histórico', 'icone': Icons.history},
       {'nome': 'Configurações', 'icone': Icons.settings},
@@ -410,7 +393,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       title: compacto
                           ? null
                           : Text(
-                              nome,
+                              item['tipo'] == null
+                                  ? nome
+                                  : '$nome (${_contagens[item['tipo']] ?? 0})',
                               style: TextStyle(
                                 color: selecionado
                                     ? Colors.white
@@ -441,54 +426,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget construirDestaque(Map<String, dynamic> item) {
+  Widget construirDestaque(Map<String, Object?> item) {
+    final nome = item['nome']?.toString() ?? 'Conteúdo';
+    final tipo = item['_tipo']?.toString() ?? '';
+    final imagem = _imagemDoItem(item);
+    final tipoLabel = switch (tipo) {
+      'filme' => 'FILME',
+      'serie' => 'SÉRIE',
+      'canal' => 'TV AO VIVO',
+      _ => 'DESTAQUE',
+    };
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 5),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [
-            item['cor'] as Color,
-            const Color(0xFF17172B),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: painel, borderRadius: BorderRadius.circular(20)),
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          Positioned(
-            right: 20,
-            top: 10,
-            bottom: 10,
-            child: Icon(
-              item['icone'] as IconData,
-              size: 125,
-              color: Colors.white.withValues(alpha: 0.12),
+          if (imagem.isNotEmpty)
+            Image.network(imagem, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerRight,
+                end: Alignment.centerLeft,
+                colors: [Colors.transparent, fundo.withValues(alpha: 0.90)],
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(24),
+          Positioned(
+            left: 22, right: 22, bottom: 22,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  item['titulo'] as String,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  item['subtitulo'] as String,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 14,
-                  ),
-                ),
+                Text(tipoLabel, style: const TextStyle(
+                  color: verde, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2,
+                )),
+                const SizedBox(height: 7),
+                Text(nome, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
               ],
             ),
           ),
@@ -643,66 +621,113 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget construirConteudo() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final alturaDestaque =
-            constraints.maxWidth < 600 ? 190.0 : 230.0;
-
-        return ListView(
-          padding: const EdgeInsets.all(20),
+  Widget _construirResumoCategoria({
+    required String nome,
+    required String tipo,
+    required IconData icone,
+  }) {
+    final total = _contagens[tipo] ?? 0;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => abrirCatalogo(nome),
+      child: Container(
+        width: 150,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: painel, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Bem-vindo ao Mundo Play TV',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Seu entretenimento começa aqui.',
-              style: TextStyle(color: Colors.white54),
-            ),
-            const SizedBox(height: 18),
-            _construirBannerAtualizacao(),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: alturaDestaque,
-              child: PageView.builder(
-                itemCount: destaquesDisponiveis.length,
-                onPageChanged: (index) {
-                  setState(() {
-                    paginaDestaque = index;
-                  });
-                },
-                itemBuilder: (context, index) {
-                  return construirDestaque(destaquesDisponiveis[index]);
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(destaquesDisponiveis.length, (index) {
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  width: paginaDestaque == index ? 22 : 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: paginaDestaque == index
-                        ? verde
-                        : Colors.white30,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                );
-              }),
-            ),
+            Icon(icone, color: verde, size: 22),
+            const SizedBox(height: 10),
+            Text(nome, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 4),
+            Text(total.toString(), style: const TextStyle(
+              color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold,
+            )),
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  Widget construirConteudo() {
+    final destaques = _destaquesReais;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        const Text('Bem-vindo ao Mundo Play TV', style: TextStyle(
+          color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold,
+        )),
+        const SizedBox(height: 6),
+        const Text('Seu entretenimento começa aqui.', style: TextStyle(color: Colors.white54)),
+        const SizedBox(height: 18),
+        _construirBannerAtualizacao(),
+        const SizedBox(height: 8),
+        const Text('EM DESTAQUE', style: TextStyle(
+          color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
+        )),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 210,
+          child: _carregandoResumo
+              ? const Center(child: CircularProgressIndicator())
+              : destaques.isEmpty
+                  ? Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: painel, borderRadius: BorderRadius.circular(18)),
+                      child: const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'Os destaques aparecerão aqui quando houver conteúdos classificados no catálogo.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white60),
+                        ),
+                      ),
+                    )
+                  : PageView.builder(
+                      key: ValueKey(_versaoResumo),
+                      itemCount: destaques.length,
+                      onPageChanged: (index) => setState(() => paginaDestaque = index),
+                      itemBuilder: (context, index) => construirDestaque(destaques[index]),
+                    ),
+        ),
+        if (destaques.length > 1) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(destaques.length, (index) => AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: paginaDestaque == index ? 20 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: paginaDestaque == index ? verde : Colors.white30,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            )),
+          ),
+        ],
+        const SizedBox(height: 24),
+        const Text('SEU CATÁLOGO', style: TextStyle(
+          color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
+        )),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10, runSpacing: 10,
+          children: [
+            _construirResumoCategoria(nome: 'TV ao vivo', tipo: 'canal', icone: Icons.live_tv),
+            _construirResumoCategoria(nome: 'Filmes', tipo: 'filme', icone: Icons.movie),
+            _construirResumoCategoria(nome: 'Séries', tipo: 'serie', icone: Icons.video_library),
+            _construirResumoCategoria(nome: 'Não classificados', tipo: 'naoClassificado', icone: Icons.help_outline),
+            if (possuiRadio)
+              _construirResumoCategoria(nome: 'Rádios', tipo: 'radio', icone: Icons.radio),
+          ],
+        ),
+      ],
     );
   }
 
