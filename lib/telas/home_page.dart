@@ -1034,6 +1034,7 @@ class _CatalogoPageState extends State<CatalogoPage> {
               builder: (_) => PlayerPage(
                 titulo: nome,
                 url: url,
+                tipo: widget.tipo,
               ),
             ),
           );
