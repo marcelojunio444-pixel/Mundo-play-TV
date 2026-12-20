@@ -33,7 +33,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final ServicoAtualizacao _servicoAtualizacao = ServicoAtualizacao();
 
   AtualizacaoDisponivel? _atualizacaoDisponivel;
-  File? _apkBaixado;
   bool _verificandoAtualizacao = false;
   bool _baixandoAtualizacao = false;
 
@@ -537,7 +536,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       final apk = await _servicoAtualizacao.baixar(atualizacao);
       if (!mounted) return;
-      _apkBaixado = apk;
 
       final abriuInstalador = await _servicoAtualizacao.instalar(apk);
       if (!mounted) return;
