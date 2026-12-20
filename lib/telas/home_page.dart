@@ -31,6 +31,7 @@ class _HomePageState extends State<HomePage> {
 
   bool menuExpandido = true;
   bool carregandoCatalogo = true;
+  bool possuiRadio = false;
 
   int paginaDestaque = 0;
   int? catalogoAtualId;
@@ -61,6 +62,7 @@ class _HomePageState extends State<HomePage> {
       'subtitulo': 'Suas estações favoritas.',
       'icone': Icons.radio,
       'cor': const Color(0xFF795548),
+      'tipo': 'radio',
     },
   ];
 
@@ -70,12 +72,6 @@ class _HomePageState extends State<HomePage> {
       'descricao': 'Canais de televisão',
       'icone': Icons.live_tv,
       'tipo': 'canal',
-    },
-    {
-      'nome': 'Rádios',
-      'descricao': 'Estações de rádio',
-      'icone': Icons.radio,
-      'tipo': 'radio',
     },
     {
       'nome': 'Filmes',
@@ -89,7 +85,46 @@ class _HomePageState extends State<HomePage> {
       'icone': Icons.video_library,
       'tipo': 'serie',
     },
+    {
+      'nome': 'Rádios',
+      'descricao': 'Estações de rádio',
+      'icone': Icons.radio,
+      'tipo': 'radio',
+    },
   ];
+
+  List<Map<String, dynamic>> get destaquesDisponiveis {
+    return destaques
+        .where((item) => item['tipo'] != 'radio' || possuiRadio)
+        .toList(growable: false);
+  }
+
+  Future<void> _verificarDisponibilidadeRadio(int? id) async {
+    if (id == null) {
+      if (mounted) {
+        setState(() {
+          possuiRadio = false;
+        });
+      }
+      return;
+    }
+
+    try {
+      final total = await banco.contarItensCatalogo(
+        catalogoId: id,
+        provedorId: 'padrao',
+        tipo: 'radio',
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        possuiRadio = total > 0;
+      });
+    } catch (_) {
+      // Falha na contagem não deve bloquear a Home.
+    }
+  }
 
   @override
   void initState() {
@@ -142,10 +177,12 @@ class _HomePageState extends State<HomePage> {
           catalogoAtualId = id;
           carregandoCatalogo = false;
         });
+        unawaited(_verificarDisponibilidadeRadio(id));
       } else {
         setState(() {
           carregandoCatalogo = false;
         });
+        unawaited(_verificarDisponibilidadeRadio(catalogoAtualId));
       }
     } catch (e) {
       if (!mounted) return;
@@ -173,6 +210,7 @@ class _HomePageState extends State<HomePage> {
         catalogoAtualId = idDefinitivo;
         carregandoCatalogo = false;
       });
+      unawaited(_verificarDisponibilidadeRadio(idDefinitivo));
 
       mostrarMensagem(
         'Importação concluída: $total conteúdos.',
@@ -186,6 +224,7 @@ class _HomePageState extends State<HomePage> {
         catalogoAtualId = idAnterior;
         carregandoCatalogo = false;
       });
+      unawaited(_verificarDisponibilidadeRadio(idAnterior));
 
       mostrarMensagem(
         idAnterior != null
@@ -261,9 +300,9 @@ class _HomePageState extends State<HomePage> {
     final itens = [
       {'nome': 'Início', 'icone': Icons.home_rounded},
       {'nome': 'TV ao vivo', 'icone': Icons.live_tv},
-      {'nome': 'Rádios', 'icone': Icons.radio},
       {'nome': 'Filmes', 'icone': Icons.movie},
       {'nome': 'Séries', 'icone': Icons.video_library},
+      if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Configurações', 'icone': Icons.settings},
     ];
@@ -448,21 +487,21 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               height: alturaDestaque,
               child: PageView.builder(
-                itemCount: destaques.length,
+                itemCount: destaquesDisponiveis.length,
                 onPageChanged: (index) {
                   setState(() {
                     paginaDestaque = index;
                   });
                 },
                 itemBuilder: (context, index) {
-                  return construirDestaque(destaques[index]);
+                  return construirDestaque(destaquesDisponiveis[index]);
                 },
               ),
             ),
             const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(destaques.length, (index) {
+              children: List.generate(destaquesDisponiveis.length, (index) {
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   margin: const EdgeInsets.symmetric(horizontal: 4),
