@@ -61,6 +61,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _versaoResumo = 0;
   bool _carregandoResumo = false;
 
+  Future<void> _reclassificarEAtualizarResumo(int? id) async {
+    await _carregarResumoCatalogo(id);
+    if (id == null || !mounted) return;
+
+    try {
+      await banco.reclassificarCatalogoSeNecessario(
+        catalogoId: id,
+        provedorId: 'padrao',
+      );
+      if (mounted) await _carregarResumoCatalogo(id);
+    } catch (_) {
+      // A Home continua acessível; uma falha permite nova tentativa na próxima abertura.
+    }
+  }
+
   Future<void> _carregarResumoCatalogo(int? id) async {
     final versao = ++_versaoResumo;
     if (id == null) {
@@ -180,12 +195,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           catalogoAtualId = id;
           carregandoCatalogo = false;
         });
-        unawaited(_carregarResumoCatalogo(id));
+        unawaited(_reclassificarEAtualizarResumo(id));
       } else {
         setState(() {
           carregandoCatalogo = false;
         });
-        unawaited(_carregarResumoCatalogo(catalogoAtualId));
+        unawaited(_reclassificarEAtualizarResumo(catalogoAtualId));
       }
     } catch (e) {
       if (!mounted) return;
@@ -213,7 +228,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         catalogoAtualId = idDefinitivo;
         carregandoCatalogo = false;
       });
-      unawaited(_carregarResumoCatalogo(idDefinitivo));
+      unawaited(_reclassificarEAtualizarResumo(idDefinitivo));
 
       mostrarMensagem(
         'Importação concluída: $total conteúdos.',
@@ -227,7 +242,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         catalogoAtualId = idAnterior;
         carregandoCatalogo = false;
       });
-      unawaited(_carregarResumoCatalogo(idAnterior));
+      unawaited(_reclassificarEAtualizarResumo(idAnterior));
 
       mostrarMensagem(
         idAnterior != null
