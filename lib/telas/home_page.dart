@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -824,6 +825,21 @@ class _CatalogoPageState extends State<CatalogoPage> {
     final nome = item['nome']?.toString() ?? 'Conteúdo';
     final url = item['url']?.toString() ?? '';
     final grupo = item['grupo']?.toString() ?? '';
+    final atributos = <String, String>{};
+    try {
+      final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
+      if (bruto is Map) {
+        bruto.forEach((chave, valor) {
+          if (valor != null) atributos[chave.toString()] = valor.toString();
+        });
+      }
+    } catch (_) {
+      // Metadados opcionais não podem bloquear a tela de detalhes.
+    }
+    final logo = atributos['tvg-logo'] ?? atributos['cover'] ?? '';
+    final descricao = atributos['description'] ?? atributos['plot'] ?? '';
+    final ano = atributos['year'] ?? atributos['release-year'] ?? '';
+    final genero = atributos['genre'] ?? '';
 
     if (widget.tipo == 'filme') {
       await showModalBottomSheet<void>(
@@ -836,7 +852,19 @@ class _CatalogoPageState extends State<CatalogoPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.movie, color: verde, size: 42),
+                if (logo.isNotEmpty)
+                  Center(
+                    child: Image.network(
+                      logo,
+                      height: 180,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.movie, color: verde, size: 42,
+                      ),
+                    ),
+                  )
+                else
+                  const Icon(Icons.movie, color: verde, size: 42),
                 const SizedBox(height: 12),
                 Text(nome, style: const TextStyle(
                   color: Colors.white, fontSize: 20,
@@ -844,6 +872,15 @@ class _CatalogoPageState extends State<CatalogoPage> {
                 )),
                 if (grupo.isNotEmpty)
                   Text(grupo, style: const TextStyle(color: Colors.white60)),
+                if (ano.isNotEmpty || genero.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text([ano, genero].where((valor) => valor.isNotEmpty).join(' • '),
+                    style: const TextStyle(color: Colors.white60)),
+                ],
+                if (descricao.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(descricao, style: const TextStyle(color: Colors.white70)),
+                ],
                 const SizedBox(height: 18),
                 ElevatedButton.icon(
                   onPressed: () {
