@@ -747,15 +747,22 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
     try {
       if (reiniciar || totalItens == 0) {
-        totalItens = await banco.contarItensCatalogoFiltrado(
+        final total = await banco.contarItensCatalogoFiltrado(
           catalogoId: id,
           provedorId: 'padrao',
           tipo: widget.tipo,
           pesquisa: pesquisa.isEmpty ? null : pesquisa,
         );
+        if (!mounted || versaoConsulta != _versaoConsulta) return;
+        totalItens = total;
       }
       final cursor = pagina < _cursores.length ? _cursores[pagina] : null;
-      if (cursor == null) return;
+      if (cursor == null) {
+        if (mounted && versaoConsulta == _versaoConsulta) {
+          setState(() => carregando = false);
+        }
+        return;
+      }
       final novosItens = await banco.buscarProximaPaginaCatalogo(
         catalogoId: id,
         ultimoId: cursor,
