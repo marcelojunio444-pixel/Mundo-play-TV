@@ -300,5 +300,55 @@ https://exemplo.com/conteudo/terceiro
               resultado.series.length +
               resultado.naoClassificados.length);
     });
+
+    test('Deve reconhecer canal por metadados M3U sem caminho específico', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="news.br" tvg-name="Canal News" tvg-logo="https://cdn.exemplo.com/news.png" group-title="Entretenimento",Canal News
+https://cdn.exemplo.com/stream/opaque-123
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('MTV com metadados de canal não deve ser classificada como rádio', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="mtv.br" tvg-name="MTV" tvg-logo="https://cdn.exemplo.com/mtv.png" group-title="Música",MTV
+https://cdn.exemplo.com/stream/mtv-opaque
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.radios, isEmpty);
+    });
+
+    test('Deve reconhecer rádio explicitamente identificado no nome', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Áudio",Rádio Horizonte FM
+https://cdn.exemplo.com/audio/live-stream
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.radios.length, 1);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Deve preservar grupo e cabeçalhos recebidos como diretivas M3U', () {
+      final item = analisador.analisarRegistro(
+        '#EXTINF:-1,Canal com cabeçalhos',
+        'https://cdn.exemplo.com/stream/opaque',
+        diretivas: const {
+          'group-title': 'Canais',
+          'http-user-agent': 'MundoPlayTV-Test/1.0',
+          'http-referer': 'https://provedor.exemplo/',
+        },
+      );
+      expect(item, isNotNull);
+      expect(item!.grupo, 'Canais');
+      expect(item.atributos['http-user-agent'], 'MundoPlayTV-Test/1.0');
+      expect(item.atributos['http-referer'], 'https://provedor.exemplo/');
+      expect(item.tipo, TipoConteudo.canal);
+    });
   });
 }
