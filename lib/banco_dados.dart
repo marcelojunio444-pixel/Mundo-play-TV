@@ -5,10 +5,12 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import 'package:mundo_play_tv/playlist/analisador_playlist.dart';
+import 'package:mundo_play_tv/playlist/classificador_conteudo.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 6;
+  static const int _versaoBanco = 7;
+  static const int versaoClassificador = 2;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -102,6 +104,10 @@ class BancoDados {
         if (versaoAntiga < 6) {
           await _migrarParaVersao6(db);
         }
+
+        if (versaoAntiga < 7) {
+          await _migrarParaVersao7(db);
+        }
       },
     );
   }
@@ -114,6 +120,7 @@ class BancoDados {
         versao INTEGER NOT NULL,
         ativo INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT '$statusImportando',
+        classificador_versao INTEGER NOT NULL DEFAULT '2',
         criado_em INTEGER NOT NULL,
         UNIQUE (provedor_id, versao)
       )
@@ -324,6 +331,13 @@ class BancoDados {
     await _criarIndices(db);
   }
 
+  static Future<void> _migrarParaVersao7(Database db) async {
+    await db.execute('''
+      ALTER TABLE $_tabelaCatalogos
+      ADD COLUMN classificador_versao INTEGER NOT NULL DEFAULT 1
+    ''');
+  }
+
   static Future<void> _migrarParaVersao6(Database db) async {
     await _criarTabelaInteracoes(db);
   }
@@ -383,6 +397,7 @@ class BancoDados {
           'versao': proximaVersao,
           'ativo': 0,
           'status': statusImportando,
+          'classificador_versao': versaoClassificador,
           'criado_em': DateTime.now().millisecondsSinceEpoch,
         },
       );
@@ -739,6 +754,106 @@ class BancoDados {
     if (resultado.isEmpty) return null;
 
     return resultado.first['id'] as int;
+  }
+
+  /// Reclassifica um catálogo antigo usando somente os metadados já
+  /// persistidos. A leitura e a escrita são paginadas para não carregar
+  /// centenas de milhares de registros na memória.
+  Future<int> reclassificarCatalogoSeNecessario({
+    required int catalogoId,
+    String provedorId = 'padrao',
+    int tamanhoLote = tamanhoLotePadrao,
+  }) async {
+    if (tamanhoLote <= 0) {
+      throw ArgumentError('O tamanho do lote deve ser maior que zero.');
+    }
+
+    final db = await database;
+    final catalogos = await db.query(
+      _tabelaCatalogos,
+      columns: ['classificador_versao'],
+      where: 'id = ? AND provedor_id = ?',
+      whereArgs: [catalogoId, provedorId],
+      limit: 1,
+    );
+    if (catalogos.isEmpty) return 0;
+
+    final versaoAtual = (catalogos.first['classificador_versao'] as num?)?.toInt() ?? 1;
+    if (versaoAtual >= versaoClassificador) return 0;
+
+    final classificador = ClassificadorConteudo();
+    var cursor = 0;
+    var totalAtualizado = 0;
+
+    while (true) {
+      final registros = await db.rawQuery(
+        '''
+        SELECT id, nome, url, grupo, tvg_id, tvg_name, atributos
+        FROM $_tabela
+        WHERE catalogo_id = ? AND provedor_id = ? AND id > ?
+        ORDER BY id ASC
+        LIMIT ?
+        ''',
+        [catalogoId, provedorId, cursor, tamanhoLote],
+      );
+      if (registros.isEmpty) break;
+
+      await db.transaction((txn) async {
+        final lote = txn.batch();
+        for (final registro in registros) {
+          final atributos = <String, String>{};
+          try {
+            final bruto = jsonDecode(registro['atributos']?.toString() ?? '{}');
+            if (bruto is Map) {
+              for (final entrada in bruto.entries) {
+                if (entrada.value != null) {
+                  atributos[entrada.key.toString()] = entrada.value.toString();
+                }
+              }
+            }
+          } catch (_) {
+            // Um JSON de metadados inválido não invalida o conteúdo.
+          }
+
+          final resultado = classificador.classificar(
+            nome: registro['nome']?.toString() ?? '',
+            url: registro['url']?.toString() ?? '',
+            grupo: registro['grupo']?.toString() ?? '',
+            tvgId: registro['tvg_id']?.toString() ?? '',
+            tvgName: registro['tvg_name']?.toString() ?? '',
+            atributos: atributos,
+          );
+
+          lote.update(
+            _tabela,
+            {
+              'tipo': resultado.categoria.name,
+              'confianca': resultado.confianca,
+              'evidencias': jsonEncode(resultado.evidencias),
+              'alertas': jsonEncode(resultado.alertas),
+              'temporada': resultado.temporada?.toString(),
+              'episodio': resultado.episodio?.toString(),
+              'atualizado_em': DateTime.now().millisecondsSinceEpoch,
+            },
+            where: 'id = ? AND catalogo_id = ? AND provedor_id = ?',
+            whereArgs: [registro['id'], catalogoId, provedorId],
+          );
+          cursor = (registro['id'] as num).toInt();
+          totalAtualizado++;
+        }
+        await lote.commit(noResult: true);
+      });
+
+      if (registros.length < tamanhoLote) break;
+    }
+
+    await db.update(
+      _tabelaCatalogos,
+      {'classificador_versao': versaoClassificador},
+      where: 'id = ? AND provedor_id = ?',
+      whereArgs: [catalogoId, provedorId],
+    );
+    return totalAtualizado;
   }
 
   Future<void> ativarCatalogo({
