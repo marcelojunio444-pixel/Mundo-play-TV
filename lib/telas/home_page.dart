@@ -631,7 +631,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
   final List<Map<String, Object?>> itens = [];
 
   int? catalogoIdAtual;
-  int pagina = 0;
   int ultimoIdCarregado = 0;
   int _versaoConsulta = 0;
 
@@ -664,7 +663,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
       _versaoConsulta++;
       catalogoIdAtual = idDefinitivo;
       itens.clear();
-      pagina = 0;
       ultimoIdCarregado = 0;
       temMais = idDefinitivo != null;
       carregando = false;
@@ -687,7 +685,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
 
       setState(() {
         itens.clear();
-        pagina = 0;
         ultimoIdCarregado = 0;
         temMais = true;
         erro = null;
@@ -735,7 +732,6 @@ class _CatalogoPageState extends State<CatalogoPage> {
         if (novosItens.isNotEmpty) {
           ultimoIdCarregado = novosItens.last['id'] as int;
         }
-        pagina++;
         temMais = novosItens.length == tamanhoPagina;
         carregando = false;
       });
