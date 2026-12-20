@@ -99,8 +99,8 @@ jobs:
           fi
           echo "flutter_secure_storage instalado corretamente."
 
-      - name: Formatar código Dart
-        run: dart format lib test
+      - name: Verificar formatação Dart
+        run: dart format --output=none --set-exit-if-changed lib test
 
       - name: Analisar código
         run: flutter analyze --no-fatal-infos
