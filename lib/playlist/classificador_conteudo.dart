@@ -492,7 +492,7 @@ class ClassificadorConteudo {
     if (tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
-        2,
+        3,
         'Identificador tvg-id presente.',
       );
     }
