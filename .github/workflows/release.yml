@@ -74,7 +74,7 @@ jobs:
               count=1,
           )
           if ns != 1 or app != 1:
-              raise SystemExit("Não foi possível fixar applicationId com.mundoplaytv.")
+              raise SystemExit("Não foi possível fixar applicationId do Mundo Play TV.")
 
           if "androidx.core:core:" not in source:
               if gradle.suffix == ".kts":
