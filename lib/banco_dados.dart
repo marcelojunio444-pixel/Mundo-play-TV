@@ -1170,6 +1170,19 @@ class BancoDados {
     );
   }
 
+  Future<Set<String>> obterUrlsFavoritas({
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    final linhas = await db.query(
+      'itens_usuario',
+      columns: ['url'],
+      where: 'provedor_id = ? AND favorito = 1',
+      whereArgs: [provedorId],
+    );
+    return linhas.map((linha) => linha['url'] as String).toSet();
+  }
+
   Future<bool> verificarFavorito({
     required String url,
     String provedorId = 'padrao',
