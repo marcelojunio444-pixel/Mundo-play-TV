@@ -689,7 +689,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                     child: VideoPlayer(controller),
                                   ),
                                 ),
-                              ),,
+                              ),
                               GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: _alternarControles,
