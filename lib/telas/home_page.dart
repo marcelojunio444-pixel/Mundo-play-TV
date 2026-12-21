@@ -1821,7 +1821,7 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
   }
 }
 
-/// Configura o PIN parental no armazenamento seguro do Android.
+/// Configura o PIN parental e permite limpar os dados de interação.
 class ConfiguracoesPage extends StatefulWidget {
   const ConfiguracoesPage({super.key});
 
@@ -1832,9 +1832,16 @@ class ConfiguracoesPage extends StatefulWidget {
 class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   static const _armazenamento = FlutterSecureStorage();
   static const _chavePin = 'mundo_play_pin_parental';
-  final _pin = TextEditingController();
+  static const _fundo = Color(0xFF090914);
+  static const _painel = Color(0xFF151529);
+  static const _roxo = Color(0xFF793BFF);
+  static const _verde = Color(0xFF00E5A0);
+
+  final _banco = BancoDados();
+  String _pinDigitado = '';
   bool _possuiPin = false;
   bool _carregando = true;
+  bool _limpando = false;
 
   @override
   void initState() {
@@ -1843,90 +1850,280 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   }
 
   Future<void> _verificarPin() async {
-    final salvo = await _armazenamento.read(key: _chavePin);
-    if (!mounted) return;
-    setState(() {
-      _possuiPin = salvo != null && salvo.isNotEmpty;
-      _carregando = false;
-    });
+    try {
+      var salvo = await _armazenamento.read(key: _chavePin);
+      if (salvo == null || salvo.isEmpty) {
+        // PIN inicial solicitado para a primeira utilização.
+        salvo = '0000';
+        await _armazenamento.write(key: _chavePin, value: salvo);
+      }
+      if (!mounted) return;
+      setState(() {
+        _possuiPin = salvo != null && salvo.isNotEmpty;
+        _carregando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _carregando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível acessar o armazenamento seguro do PIN.')),
+      );
+    }
+  }
+
+  void _adicionarDigito(String digito) {
+    if (_pinDigitado.length >= 4) return;
+    setState(() => _pinDigitado += digito);
+  }
+
+  void _apagarDigito() {
+    if (_pinDigitado.isEmpty) return;
+    setState(() => _pinDigitado = _pinDigitado.substring(0, _pinDigitado.length - 1));
   }
 
   Future<void> _salvarPin() async {
-    final valor = _pin.text.trim();
-    final numerico = valor.codeUnits.every((codigo) =>
-        codigo >= 48 && codigo <= 57);
-    if (valor.length < 4 || valor.length > 6 || !numerico) {
+    if (_pinDigitado.length != 4) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(
-          'Use um PIN numérico de 4 a 6 dígitos.',
-        )),
+        const SnackBar(content: Text('Digite os quatro números do PIN.')),
       );
       return;
     }
-    await _armazenamento.write(key: _chavePin, value: valor);
-    _pin.clear();
-    await _verificarPin();
-    if (mounted) {
+    try {
+      await _armazenamento.write(key: _chavePin, value: _pinDigitado);
+      if (!mounted) return;
+      setState(() => _pinDigitado = '');
+      await _verificarPin();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(
-          'PIN parental salvo com segurança.',
-        )),
+        const SnackBar(content: Text('PIN parental salvo com segurança.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível salvar o PIN.')),
       );
     }
   }
 
-  @override
-  void dispose() {
-    _pin.dispose();
-    super.dispose();
+  Future<bool> _confirmarLimpeza(String titulo, String mensagem) async {
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _painel,
+        title: Text(titulo, style: const TextStyle(color: Colors.white)),
+        content: Text(mensagem, style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _roxo),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    return confirmado == true;
+  }
+
+  Future<void> _limparItem({
+    required String titulo,
+    required Future<int> Function() executar,
+  }) async {
+    if (_limpando) return;
+    final confirmado = await _confirmarLimpeza(
+      'Limpar $titulo?',
+      'Esta ação remove somente os registros de $titulo. A playlist e os conteúdos importados serão preservados.',
+    );
+    if (!confirmado || !mounted) return;
+
+    setState(() => _limpando = true);
+    try {
+      final quantidade = await executar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$titulo: $quantidade registro(s) removido(s).')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível limpar $titulo.')),
+      );
+    } finally {
+      if (mounted) setState(() => _limpando = false);
+    }
+  }
+
+  Future<void> _limparTudo() async {
+    await _limparItem(
+      titulo: 'favoritos e histórico',
+      executar: () => _banco.limparDadosUsuario(),
+    );
+  }
+
+  Widget _quadradosPin() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(4, (indice) {
+        final preenchido = indice < _pinDigitado.length;
+        return Container(
+          width: 48,
+          height: 56,
+          margin: const EdgeInsets.symmetric(horizontal: 5),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _fundo,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: preenchido ? _roxo : Colors.white30,
+              width: 1.5,
+            ),
+          ),
+          child: Text(
+            preenchido ? '●' : '',
+            style: const TextStyle(color: _verde, fontSize: 18),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _tecladoNumerico() {
+    return Row(
+      children: List.generate(10, (indice) {
+        final digito = indice.toString();
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 1),
+            child: SizedBox(
+              height: 44,
+              child: OutlinedButton(
+                onPressed: _pinDigitado.length < 4 ? () => _adicionarDigito(digito) : null,
+                style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white24),
+                  backgroundColor: _painel,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                ),
+                child: Text(digito, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _linhaLimpeza(String titulo, Future<int> Function() executar) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: _painel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 13)),
+          ),
+          SizedBox(
+            height: 36,
+            child: OutlinedButton(
+              onPressed: _limpando ? null : () => _limparItem(titulo: titulo, executar: executar),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _verde,
+                side: const BorderSide(color: _verde),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              child: const Text('Limpar'),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF090914),
+      backgroundColor: _fundo,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF090914),
+        backgroundColor: _fundo,
         foregroundColor: Colors.white,
         title: const Text('Configurações'),
       ),
       body: _carregando
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: CircularProgressIndicator(color: _verde))
           : ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16),
               children: [
                 const Text(
                   'CONTROLE PARENTAL',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _possuiPin
-                      ? 'PIN parental configurado.'
-                      : 'Sem PIN. Conteúdos de grupos adultos permanecerão bloqueados.',
-                  style: const TextStyle(color: Colors.white70),
+                  _possuiPin ? 'PIN parental configurado.' : 'Não foi possível confirmar o PIN parental.',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _pin,
-                  obscureText: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Novo PIN (4 a 6 dígitos)',
-                    labelStyle: TextStyle(color: Colors.white60),
-                    filled: true,
-                    fillColor: Color(0xFF151529),
+                _quadradosPin(),
+                const SizedBox(height: 12),
+                _tecladoNumerico(),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: _pinDigitado.isEmpty ? null : () => setState(() => _pinDigitado = ''),
+                      child: const Text('Limpar'),
+                    ),
+                    TextButton(
+                      onPressed: _pinDigitado.isEmpty ? null : _apagarDigito,
+                      child: const Text('Apagar'),
+                    ),
+                    const Spacer(),
+                    ElevatedButton(
+                      onPressed: _salvarPin,
+                      style: ElevatedButton.styleFrom(backgroundColor: _roxo, foregroundColor: Colors.white),
+                      child: const Text('Salvar PIN'),
+                    ),
+                  ],
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'Código pin padrão: 0000',
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
                   ),
                 ),
+                const SizedBox(height: 24),
+                const Divider(color: Colors.white12),
                 const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: _salvarPin,
-                  child: Text(_possuiPin ? 'Atualizar PIN' : 'Salvar PIN'),
+                const Text(
+                  'GERENCIAR CATEGORIAS',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
+                ),
+                const SizedBox(height: 8),
+                _linhaLimpeza('Canais favoritos', () => _banco.limparFavoritosTipo(tipo: 'canal')),
+                _linhaLimpeza('Filmes favoritos', () => _banco.limparFavoritosTipo(tipo: 'filme')),
+                _linhaLimpeza('Séries favoritas', () => _banco.limparFavoritosTipo(tipo: 'serie')),
+                _linhaLimpeza('Filmes assistidos', () => _banco.limparHistoricoTipo(tipo: 'filme')),
+                _linhaLimpeza('Séries assistidas', () => _banco.limparHistoricoTipo(tipo: 'serie')),
+                const SizedBox(height: 12),
+                const Text(
+                  'LIMPAR ARMAZENAMENTO',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
+                ),
+                const SizedBox(height: 8),
+                _linhaLimpeza('Limpar tudo', () => _banco.limparDadosUsuario()),
+                const Text(
+                  'Limpar tudo remove favoritos e histórico. A playlist importada permanece salva.',
+                  style: TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ],
             ),
