@@ -10,8 +10,11 @@ import '../playlist/autenticador_xtream.dart';
 import 'home_page.dart';
 
 class LoginPage extends StatefulWidget {
+  final bool forcarLogin;
+
   const LoginPage({
     super.key,
+    this.forcarLogin = false,
   });
 
   @override
@@ -62,7 +65,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
-      if (catalogoId != null) {
+      if (catalogoId != null && !widget.forcarLogin) {
         navegouParaHome = true;
 
         await Navigator.pushReplacement(
