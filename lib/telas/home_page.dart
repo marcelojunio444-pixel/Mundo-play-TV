@@ -1973,13 +1973,6 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     }
   }
 
-  Future<void> _limparTudo() async {
-    await _limparItem(
-      titulo: 'favoritos e histórico',
-      executar: () => _banco.limparDadosUsuario(),
-    );
-  }
-
   Widget _quadradosPin() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
