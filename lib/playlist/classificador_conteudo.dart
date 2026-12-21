@@ -495,9 +495,19 @@ class ClassificadorConteudo {
     final grupoIndicaRadio = pontos[CategoriaClassificada.radio]! > 0;
     final possuiSinalRadio = identificadorRadio || grupoIndicaRadio;
 
+    // Metadados EPG também aparecem em entradas VOD de alguns provedores.
+    // Se grupo, caminho ou metadado já apontou filme/série, não somamos
+    // pontos de canal por tvg-id/tvg-name/logo: isso criava empate artificial
+    // e empurrava filmes e séries válidos para "Não classificados".
+    final possuiEvidenciaVOD =
+        pontos[CategoriaClassificada.filme]! > 0 ||
+        pontos[CategoriaClassificada.serie]! > 0;
+
     // Um campo isolado não define canal. A combinação de identificador
-    // e nome EPG é forte quando não existe evidência explícita de rádio.
-    if (!possuiSinalRadio && tvgId.trim().isNotEmpty) {
+    // e nome EPG é forte quando não existe evidência explícita de rádio ou VOD.
+    if (!possuiSinalRadio &&
+        !possuiEvidenciaVOD &&
+        tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         3,
@@ -505,7 +515,7 @@ class ClassificadorConteudo {
       );
     }
 
-    if (!possuiSinalRadio && tvgName.trim().isNotEmpty) {
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && tvgName.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         2,
@@ -516,7 +526,7 @@ class ClassificadorConteudo {
     final logo = atributosNormalizados['tvg logo'] ??
         atributosNormalizados['logo'] ??
         '';
-    if (!possuiSinalRadio && logo.isNotEmpty) {
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && logo.isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         1,
@@ -528,7 +538,7 @@ class ClassificadorConteudo {
         atributosNormalizados['channel number'] ??
         atributosNormalizados['channel_number'] ??
         '';
-    if (!possuiSinalRadio && numeroCanal.isNotEmpty) {
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && numeroCanal.isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         3,
