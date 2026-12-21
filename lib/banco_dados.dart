@@ -19,6 +19,8 @@ class BancoDados {
   static const String statusAtivo = 'ativo';
 
   static const int tamanhoLotePadrao = 500;
+  static final ClassificadorConteudo _classificador =
+      ClassificadorConteudo();
 
   static const List<String> _camposMetadados = [
     'nome',
@@ -889,7 +891,7 @@ class BancoDados {
       // Metadados inválidos não impedem a análise dos demais campos.
     }
 
-    return ClassificadorConteudo().classificar(
+    return _classificador.classificar(
       nome: registro['nome']?.toString() ?? '',
       url: registro['url']?.toString() ?? '',
       grupo: registro['grupo']?.toString() ?? '',
