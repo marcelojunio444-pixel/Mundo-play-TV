@@ -53,6 +53,43 @@ void main() {
       expect(resultado.categoria, CategoriaClassificada.naoClassificado);
     });
 
+
+    test('interpreta tipos declarados pelo servidor em formatos variados', () {
+      final casos = <MapEntry<Map<String, String>, CategoriaClassificada>>[
+        MapEntry({'tvg-type': 'movie'}, CategoriaClassificada.filme),
+        MapEntry({'content_type': 'TV Series'}, CategoriaClassificada.serie),
+        MapEntry({'stream-type': 'linear'}, CategoriaClassificada.canal),
+        MapEntry({'media-type': 'radio station'}, CategoriaClassificada.radio),
+      ];
+
+      for (final caso in casos) {
+        final resultado = classificador.classificar(
+          nome: 'Conteúdo recebido do servidor',
+          url: 'https://cdn.example/opaque/resource',
+          atributos: caso.key,
+        );
+        expect(resultado.categoria, caso.value);
+      }
+    });
+
+    test('reconhece grupo em idioma não latino sem depender do host', () {
+      final resultado = classificador.classificar(
+        nome: 'Canal internacional',
+        grupo: '成人频道',
+        url: 'https://cdn.example/stream/opaque',
+      );
+      expect(resultado.categoria, CategoriaClassificada.canal);
+    });
+
+    test('não escolhe uma categoria quando o tipo declarado é ambíguo', () {
+      final resultado = classificador.classificar(
+        nome: 'Conteúdo',
+        url: 'https://cdn.example/opaque/resource',
+        atributos: const {'content-type': 'movie / series'},
+      );
+      expect(resultado.categoria, CategoriaClassificada.naoClassificado);
+    });
+
     test('preserva episódio real como série', () {
       final resultado = classificador.classificar(
         nome: 'Sweet Home S01E02',
