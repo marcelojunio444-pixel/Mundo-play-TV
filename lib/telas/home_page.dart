@@ -2021,7 +2021,9 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
     if (_limpando) return;
     final confirmado = await _confirmarLimpeza(
       'Limpar $titulo?',
-      titulo == 'Limpar tudo'\n          ? 'Esta ação remove todos os favoritos e todo o histórico. A playlist e os conteúdos importados serão preservados.'\n          : 'Esta ação remove somente os registros de $titulo. A playlist e os conteúdos importados serão preservados.',
+      titulo == 'Limpar tudo'
+          ? 'Esta ação remove todos os favoritos e todo o histórico. A playlist e os conteúdos importados serão preservados.'
+          : 'Esta ação remove somente os registros de $titulo. A playlist e os conteúdos importados serão preservados.',
     );
     if (!confirmado || !mounted) return;
 
