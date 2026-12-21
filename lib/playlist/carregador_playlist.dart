@@ -215,8 +215,8 @@ class CarregadorPlaylist {
 
         if (linha.startsWith('#EXTGRP:')) {
           if (linhaExtinf != null) {
-            diretivasRegistro['group-title'] ??=
-                linha.substring('#EXTGRP:'.length).trim();
+            final grupo = linha.substring('#EXTGRP:'.length).trim();
+            if (grupo.isNotEmpty) diretivasRegistro['group-title'] = grupo;
           }
           continue;
         }
@@ -260,9 +260,27 @@ class CarregadorPlaylist {
         }
 
         if (linha.startsWith('#')) {
-          if (linhaExtinf != null && linha.startsWith('#KODIPROP:')) {
-            diretivasRegistro['m3u-kodiprop'] =
-                linha.substring('#KODIPROP:'.length).trim();
+          if (linhaExtinf != null) {
+            final separador = linha.indexOf(':');
+            if (separador > 1) {
+              final nomeDiretiva = linha.substring(1, separador)
+                  .trim()
+                  .toLowerCase();
+              final valorDiretiva = linha.substring(separador + 1).trim();
+              if (nomeDiretiva.isNotEmpty && valorDiretiva.isNotEmpty) {
+                // Diretivas já tratadas acima não são duplicadas. As demais
+                // ficam preservadas para diagnóstico e evolução do parser.
+                final chave = 'm3u-$nomeDiretiva';
+                if (!diretivasRegistro.containsKey(chave)) {
+                  diretivasRegistro[chave] = valorDiretiva;
+                } else {
+                  diretivasRegistro['$chave-2'] = valorDiretiva;
+                }
+              }
+            } else if (linha.startsWith('#KODIPROP:')) {
+              diretivasRegistro['m3u-kodiprop'] =
+                  linha.substring('#KODIPROP:'.length).trim();
+            }
           }
           continue;
         }
