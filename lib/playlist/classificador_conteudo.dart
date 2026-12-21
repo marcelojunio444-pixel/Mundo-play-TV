@@ -346,11 +346,24 @@ class ClassificadorConteudo {
     // Grupos "24H ..." representam canais/transmissões contínuas.
     // Não podemos deixar palavras como "anime" ou "doramas" sobrescrever
     // essa indicação e deslocar o registro para o catálogo de séries.
-    final grupoOuNome24Horas = RegExp(
+    final possuiIndicacao24Horas = RegExp(
       r'\b24\s*(?:h|horas?)\b',
     ).hasMatch(grupoNormalizado) ||
-        RegExp(r'\b24\s*(?:h|horas?)\b')
-            .hasMatch(nomeNormalizado);
+        RegExp(r'\b24\s*(?:h|horas?)\b').hasMatch(nomeNormalizado);
+    final segmentosUrl = uri!.pathSegments.map(normalizar).toList();
+    final caminhoIndicaCanal =
+        segmentosUrl.any(_caminhosCanal.contains);
+    final caminhoIndicaSerie =
+        segmentosUrl.any(_caminhosSerie.contains);
+    final nomeIndicaEpisodio =
+        _padroesEpisodio.any((padrao) => padrao.hasMatch(nomeNormalizado));
+    final grupoAnime24Horas = possuiIndicacao24Horas &&
+        (grupoNormalizado.contains('anime') ||
+            nomeNormalizado.contains('anime')) &&
+        !caminhoIndicaSerie &&
+        !nomeIndicaEpisodio;
+    final grupoOuNome24Horas = possuiIndicacao24Horas &&
+        (caminhoIndicaCanal || grupoAnime24Horas);
 
     if (grupoOuNome24Horas) {
       adicionarPontos(
