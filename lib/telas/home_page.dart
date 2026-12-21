@@ -838,7 +838,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget construirConteudo() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compacto = constraints.maxHeight < 480 ||
+        final ambiente = AmbienteAplicativo.maybeOf(context);
+        final compacto = ambiente?.usaLayoutCompacto == true ||
+            constraints.maxHeight < 480 ||
             constraints.maxWidth < 420;
         final padding = compacto ? 10.0 : 20.0;
         final alturaBanner = constraints.maxHeight < 480
