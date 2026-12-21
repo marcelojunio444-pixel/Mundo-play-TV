@@ -71,6 +71,20 @@ https://exemplo.com/live/anime-24h.m3u8
       expect(resultado.canais.single.tipo, TipoConteudo.canal);
     });
 
+    test('Deve preservar stream RTSP para catálogo mesmo sem suporte do player', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Canais",Canal RTSP
+rtsp://stream.exemplo.com:554/live/canal
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 1);
+      expect(resultado.canais.single.url, 'rtsp://stream.exemplo.com:554/live/canal');
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
     test('Deve reconhecer grupos de provedores com nomes variados', () {
       const playlist = '''
 #EXTM3U
