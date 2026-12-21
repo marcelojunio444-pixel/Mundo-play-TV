@@ -346,6 +346,7 @@ class SincronizadorPlaylist {
 
       // A confirmação usa a contagem real do SQLite, descontando URLs
       // duplicadas que podem aparecer em grupos diferentes do provedor.
+      final totalInseridos = totalSalvo;
       totalSalvo = await _banco.contarItensCatalogo(
         catalogoId: catalogoId,
         provedorId: provedorId,
@@ -354,6 +355,43 @@ class SincronizadorPlaylist {
       if (totalSalvo == 0) {
         throw StateError('A playlist não possui conteúdos únicos válidos.');
       }
+
+      final porTipo = <String, int>{};
+      for (final tipo in [
+        'canal',
+        'radio',
+        'filme',
+        'serie',
+        'naoClassificado',
+      ]) {
+        porTipo[tipo] = await _banco.contarItensCatalogo(
+          catalogoId: catalogoId,
+          provedorId: provedorId,
+          tipo: tipo,
+        );
+      }
+
+      final totalValidos = _carregador.totalRegistrosValidos;
+      final diagnostico = <String, Object?>{
+        'extinf_encontrados': _carregador.totalExtinf,
+        'registros_validos': totalValidos,
+        'registros_invalidos_ou_incompletos':
+            _carregador.registrosIgnorados,
+        'urls_duplicadas': totalValidos > totalInseridos
+            ? totalValidos - totalInseridos
+            : 0,
+        'novos_registros_sqlite': totalInseridos,
+        'total_sqlite': totalSalvo,
+        'bytes_recebidos': _carregador.bytesRecebidos,
+        'por_tipo': porTipo,
+        'concluido_em': DateTime.now().toIso8601String(),
+      };
+
+      await _banco.salvarDiagnosticoCatalogo(
+        catalogoId: catalogoId,
+        provedorId: provedorId,
+        diagnostico: diagnostico,
+      );
 
       await _banco.ativarCatalogo(
         provedorId: provedorId,
