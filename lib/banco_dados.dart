@@ -1395,6 +1395,44 @@ class BancoDados {
     return resultado.isNotEmpty && resultado.first['favorito'] == 1;
   }
 
+  /// Remove somente os favoritos de uma categoria, preservando o histórico.
+  Future<int> limparFavoritosTipo({
+    required String tipo,
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    return db.delete(
+      'itens_usuario',
+      where: 'provedor_id = ? AND favorito = 1 AND tipo = ?',
+      whereArgs: [provedorId, tipo],
+    );
+  }
+
+  /// Remove somente o histórico de reprodução de uma categoria.
+  Future<int> limparHistoricoTipo({
+    required String tipo,
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    return db.delete(
+      'itens_usuario',
+      where: 'provedor_id = ? AND reproduzido_em IS NOT NULL AND tipo = ?',
+      whereArgs: [provedorId, tipo],
+    );
+  }
+
+  /// Limpa favoritos e histórico do usuário, sem apagar a playlist importada.
+  Future<int> limparDadosUsuario({
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    return db.delete(
+      'itens_usuario',
+      where: 'provedor_id = ?',
+      whereArgs: [provedorId],
+    );
+  }
+
   Future<int> limparCatalogo({
     String provedorId = 'padrao',
   }) async {
