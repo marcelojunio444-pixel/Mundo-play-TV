@@ -45,7 +45,9 @@ class SincronizadorPlaylist {
   final bool _carregadorProprio;
   final bool _bancoProprio;
 
-  static const int tamanhoLotePadrao = 500;
+  // Bloco experimental: 50 mil registros por transação no SQLite.
+  // O acumulador permanece limitado; a playlist inteira não vai para a RAM.
+  static const int tamanhoLotePadrao = 50000;
 
   /// Bloqueio compartilhado entre todas as instâncias.
   static final Map<String, Future<void>> _travasPorProvedor = {};
@@ -304,7 +306,7 @@ class SincronizadorPlaylist {
 
         if (lote.length >= tamanhoLote) {
           final quantidade = await _banco.salvarLote(
-            List<ItemPlaylist>.from(lote),
+            lote,
             provedorId: provedorId,
             tamanhoLote: tamanhoLote,
             catalogoId: catalogoId,
@@ -324,7 +326,7 @@ class SincronizadorPlaylist {
       // Grava os conteúdos restantes, mesmo que sejam menos de 500.
       if (lote.isNotEmpty) {
         final quantidade = await _banco.salvarLote(
-          List<ItemPlaylist>.from(lote),
+          lote,
           provedorId: provedorId,
           tamanhoLote: tamanhoLote,
           catalogoId: catalogoId,
