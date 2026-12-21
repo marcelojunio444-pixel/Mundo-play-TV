@@ -1909,11 +1909,17 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _linhaDiagnostico('Entradas EXTINF recebidas', _diagnostico['extinf_encontrados']),
-          _linhaDiagnostico('Registros válidos analisados', _diagnostico['registros_validos']),
-          _linhaDiagnostico('Registros inválidos/incompletos', _diagnostico['registros_invalidos_ou_incompletos']),
-          _linhaDiagnostico('URLs duplicadas', _diagnostico['urls_duplicadas']),
-          _linhaDiagnostico('Novos registros gravados', _diagnostico['novos_registros_sqlite']),
+          if (_diagnostico.containsKey('extinf_encontrados')) ...[
+            _linhaDiagnostico('Entradas EXTINF recebidas', _diagnostico['extinf_encontrados']),
+            _linhaDiagnostico('Registros válidos analisados', _diagnostico['registros_validos']),
+            _linhaDiagnostico('Registros inválidos/incompletos', _diagnostico['registros_invalidos_ou_incompletos']),
+            _linhaDiagnostico('URLs duplicadas', _diagnostico['urls_duplicadas']),
+            _linhaDiagnostico('Novos registros gravados', _diagnostico['novos_registros_sqlite']),
+          ] else
+            const Text(
+              'Catálogo antigo: métricas da transferência não foram registradas na época da importação.',
+              style: TextStyle(color: Colors.white54, fontSize: 11),
+            ),
           _linhaDiagnostico('Total confirmado no SQLite', _diagnostico['total_sqlite']),
           const Divider(color: Colors.white12),
           for (final entrada in linhas.entries)
