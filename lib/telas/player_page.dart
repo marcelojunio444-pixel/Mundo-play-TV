@@ -691,13 +691,26 @@ class _PlayerPageState extends State<PlayerPage> {
                                   ),
                                 ),
                               ),
+                              Center(
+                                child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: SizedBox(
+                                    width: controller.value.size.width > 0
+                                        ? controller.value.size.width
+                                        : 16,
+                                    height: controller.value.size.height > 0
+                                        ? controller.value.size.height
+                                        : 9,
+                                    child: VideoPlayer(controller),
+                                  ),
+                                ),
+                              ),
                               GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: _alternarControles,
-                                child: Center(
-                                  child: SizedBox.expand(
-                                    child: VideoPlayer(controller),
-                                  ),
+                                child: const ColoredBox(
+                                  color: Colors.transparent,
+                                  child: SizedBox.expand(),
                                 ),
                               ),
                               Align(
