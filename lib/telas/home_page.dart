@@ -10,6 +10,7 @@ import '../playlist/sincronizador_playlist.dart';
 import '../servicos/servico_atualizacao.dart';
 import 'player_page.dart';
 import 'login_page.dart';
+import '../lib/responsivo/ambiente_aplicativo.dart';
 
  
 // Compartilhado pela lista principal e pelas telas de favoritos/histórico.
@@ -356,24 +357,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  // Em paisagem, celulares largos usam uma barra lateral compacta;
-  // em telas menores, o menu continua sendo um drawer para não esmagar o catálogo.
+  // A escolha do menu depende do tipo físico do dispositivo, não da
+  // orientação. Um celular continua usando toque + Drawer mesmo em paisagem.
   bool _usaMenuLateral(BuildContext context) {
-    final media = MediaQuery.of(context);
-    return media.size.width >= 900 ||
-        (media.orientation == Orientation.landscape &&
-            media.size.width >= 700);
+    final ambiente = AmbienteAplicativo.maybeOf(context);
+    if (ambiente == null) {
+      return MediaQuery.sizeOf(context).width >= 900;
+    }
+    if (ambiente.ehTelevisao || ambiente.ehComputador) return true;
+    if (ambiente.ehTablet) return ambiente.largura >= 900;
+    return false;
   }
 
   void selecionarCategoria(String nome) {
-    final usaMenuLateral = _usaMenuLateral(context);
-
-    if (!usaMenuLateral) {
-      Navigator.pop(context);
-    } else if (menuExpandido) {
-      setState(() {
-        menuExpandido = false;
-      });
+    // Somente o Drawer de celular deve ser fechado pela navegação.
+    // A barra lateral de TV/tablet permanece estável ao trocar de seção.
+    if (!_usaMenuLateral(context)) {
+      Navigator.of(context).maybePop();
     }
 
     if (nome == 'Trocar lista') {
@@ -868,60 +868,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final telaGrande = _usaMenuLateral(context);
-        final menuCompacto = constraints.maxWidth < 900;
+    final telaGrande = _usaMenuLateral(context);
 
-        return Scaffold(
-          backgroundColor: fundo,
-          drawer: telaGrande
-              ? null
-              : Drawer(
-                  backgroundColor: painel,
-                  child: construirMenu(false),
-                ),
-          appBar: AppBar(
-            backgroundColor: fundo,
-            foregroundColor: Colors.white,
-            elevation: 0,
-            leading: telaGrande
-                ? IconButton(
-                    icon: Icon(
-                      menuExpandido
-                          ? Icons.menu_open
-                          : Icons.menu,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        menuExpandido = !menuExpandido;
-                      });
-                    },
-                  )
-                : null,
-            title: const Text(
-              'Mundo Play TV',
-              style: TextStyle(fontWeight: FontWeight.bold),
+    return Scaffold(
+      backgroundColor: fundo,
+      drawer: telaGrande
+          ? null
+          : Drawer(
+              backgroundColor: painel,
+              child: construirMenu(false),
             ),
-          ),
-          body: telaGrande
-              ? Stack(
-                  children: [
-                    Positioned.fill(
-                      child: construirConteudo(),
-                    ),
-                    if (menuExpandido)
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        child: construirMenu(menuCompacto),
-                      ),
-                  ],
-                )
-              : construirConteudo(),
-        );
-      },
+      appBar: AppBar(
+        backgroundColor: fundo,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        leading: telaGrande
+            ? IconButton(
+                tooltip: menuExpandido ? 'Recolher menu' : 'Expandir menu',
+                icon: Icon(menuExpandido ? Icons.menu_open : Icons.menu),
+                onPressed: () => setState(() {
+                  menuExpandido = !menuExpandido;
+                }),
+              )
+            : null,
+        title: const Text(
+          'Mundo Play TV',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      // O menu não fica mais sobreposto ao conteúdo nem é removido ao
+      // recolher. Em TV/desktop ele ocupa sua própria coluna; no celular,
+      // inclusive horizontal, o conteúdo usa a tela e o menu é um Drawer.
+      body: telaGrande
+          ? Row(
+              children: [
+                construirMenu(!menuExpandido),
+                Expanded(child: construirConteudo()),
+              ],
+            )
+          : construirConteudo(),
     );
   }
 }
