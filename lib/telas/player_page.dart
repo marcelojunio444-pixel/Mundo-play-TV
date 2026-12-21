@@ -41,6 +41,8 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _carregando = true;
   bool _telaCheia = false;
   bool _alterandoTelaCheia = false;
+  bool _controlesVisiveis = true;
+  Timer? _timerOcultarControles;
 
   String? _erro;
 
@@ -336,7 +338,13 @@ class _PlayerPageState extends State<PlayerPage> {
 
       setState(() {
         _telaCheia = ativar;
+        _controlesVisiveis = true;
       });
+      if (ativar) {
+        _agendarOcultacaoControles();
+      } else {
+        _timerOcultarControles?.cancel();
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -350,6 +358,33 @@ class _PlayerPageState extends State<PlayerPage> {
 
   Future<void> _alternarTelaCheia() async {
     await _definirTelaCheia(!_telaCheia);
+  }
+
+  void _agendarOcultacaoControles() {
+    _timerOcultarControles?.cancel();
+    if (!_telaCheia) return;
+    _timerOcultarControles = Timer(const Duration(seconds: 4), () {
+      if (!mounted || !_telaCheia || !_controlesVisiveis) return;
+      setState(() => _controlesVisiveis = false);
+    });
+  }
+
+  void _mostrarControles() {
+    if (!_telaCheia) return;
+    if (!_controlesVisiveis) {
+      setState(() => _controlesVisiveis = true);
+    }
+    _agendarOcultacaoControles();
+  }
+
+  void _alternarControles() {
+    if (!_telaCheia) return;
+    if (_controlesVisiveis) {
+      _timerOcultarControles?.cancel();
+      setState(() => _controlesVisiveis = false);
+    } else {
+      _mostrarControles();
+    }
   }
 
   String _formatarTempo(Duration tempo) {
@@ -549,6 +584,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _tentativa++;
+    _timerOcultarControles?.cancel();
 
     if (_telaCheia) {
       unawaited(
@@ -655,9 +691,29 @@ class _PlayerPageState extends State<PlayerPage> {
                                   ),
                                 ),
                               ),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _alternarControles,
+                                child: Center(
+                                  child: SizedBox.expand(
+                                    child: VideoPlayer(controller),
+                                  ),
+                                ),
+                              ),
                               Align(
                                 alignment: Alignment.bottomCenter,
-                                child: _construirControles(controller),
+                                child: Listener(
+                                  behavior: HitTestBehavior.translucent,
+                                  onPointerDown: (_) => _mostrarControles(),
+                                  child: AnimatedOpacity(
+                                    opacity: _controlesVisiveis ? 1 : 0,
+                                    duration: const Duration(milliseconds: 220),
+                                    child: IgnorePointer(
+                                      ignoring: !_controlesVisiveis,
+                                      child: _construirControles(controller),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           )
