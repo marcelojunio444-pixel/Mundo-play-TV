@@ -10,7 +10,7 @@ import 'package:mundo_play_tv/playlist/classificador_conteudo.dart';
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
   static const int _versaoBanco = 8;
-  static const int versaoClassificador = 7;
+  static const int versaoClassificador = 8;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
