@@ -732,7 +732,7 @@ class BancoDados {
     // de URLs existentes são divididas em grupos de 400 para respeitar
     // limites de parâmetros do SQLite em versões Android diferentes.
     await db.transaction((txn) async {
-      final urls = itens.map((item) => item.url).toSet().toList();
+      final urls = lote.map((item) => item.url).toSet().toList();
       final registrosPorUrl = <String, Map<String, Object?>>{};
 
       const limiteParametrosSqlite = 400;
@@ -761,7 +761,7 @@ class BancoDados {
         }
       }
 
-      for (final item in itens) {
+      for (final item in lote) {
         final recebido = _converterItem(item, provedorId, idCatalogo);
         final url = item.url;
         final existente = registrosPorUrl[url];
@@ -794,6 +794,7 @@ class BancoDados {
         }
       }
     });
+    }
 
     // Retorna somente os registros novos deste lote.
     // A contagem total do catálogo é feita uma única vez ao concluir
