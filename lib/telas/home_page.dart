@@ -113,6 +113,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     {'nome': 'Filmes', 'descricao': 'Catálogo de filmes', 'icone': Icons.movie, 'tipo': 'filme'},
     {'nome': 'Séries', 'descricao': 'Temporadas e episódios', 'icone': Icons.video_library, 'tipo': 'serie'},
     {'nome': 'Rádios', 'descricao': 'Estações de rádio', 'icone': Icons.radio, 'tipo': 'radio'},
+    {'nome': 'Não classificados', 'descricao': 'Conteúdos que precisam de revisão', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
   ];
 
   final Map<String, int> _contagens = {};
@@ -153,7 +154,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (mounted) setState(() => _carregandoResumo = true);
     try {
-      const tipos = ['canal', 'filme', 'serie', 'radio'];
+      const tipos = ['canal', 'filme', 'serie', 'radio', 'naoClassificado'];
       final totais = await Future.wait<int>(
         tipos.map((tipo) => banco.contarItensCatalogo(
           catalogoId: id, provedorId: 'padrao', tipo: tipo,
@@ -419,6 +420,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       {'nome': 'Filmes', 'icone': Icons.movie, 'tipo': 'filme'},
       {'nome': 'Séries', 'icone': Icons.video_library, 'tipo': 'serie'},
       if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio, 'tipo': 'radio'},
+      {'nome': 'Não classificados', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Histórico', 'icone': Icons.history},
       {'nome': 'Configurações', 'icone': Icons.settings},
@@ -772,84 +774,203 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget construirConteudo() {
-    final destaques = _destaquesReais;
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text('Bem-vindo ao Mundo Play TV', style: TextStyle(
-          color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold,
-        )),
-        const SizedBox(height: 6),
-        const Text('Seu entretenimento começa aqui.', style: TextStyle(color: Colors.white54)),
-        const SizedBox(height: 18),
-        _construirBannerAtualizacao(),
-        const SizedBox(height: 8),
-        const Text('EM DESTAQUE', style: TextStyle(
-          color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
-        )),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 210,
-          child: _carregandoResumo
-              ? const Center(child: CircularProgressIndicator())
-              : destaques.isEmpty
-                  ? Container(
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: painel, borderRadius: BorderRadius.circular(18)),
-                      child: const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text(
-                          'Os destaques aparecerão aqui quando houver filmes ou séries no catálogo.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white60),
+  Widget _construirAtalhosCategorias(double largura, bool compacto) {
+    final disponiveis = categorias.where((categoria) {
+      return categoria['tipo'] != 'radio' || possuiRadio;
+    }).toList();
+    final colunas = largura >= 700 ? 4 : largura >= 460 ? 3 : 2;
+    const espacamento = 8.0;
+    final larguraItem =
+        (largura - espacamento * (colunas - 1)) / colunas;
+
+    return Wrap(
+      spacing: espacamento,
+      runSpacing: espacamento,
+      children: disponiveis.map((categoria) {
+        final nome = categoria['nome'] as String;
+        final tipo = categoria['tipo'] as String;
+        final icone = categoria['icone'] as IconData;
+        final total = _contagens[tipo] ?? 0;
+        return SizedBox(
+          width: larguraItem,
+          height: compacto ? 44 : 54,
+          child: Material(
+            color: painel,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              onTap: () => abrirCatalogo(nome),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                child: Row(
+                  children: [
+                    Icon(icone, color: verde, size: compacto ? 18 : 21),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        nome,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: compacto ? 11 : 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    )
-                  : PageView.builder(
-                      key: ValueKey(_versaoResumo),
-                      itemCount: destaques.length,
-                      onPageChanged: (index) => setState(() => paginaDestaque = index),
-                      itemBuilder: (context, index) => construirDestaque(destaques[index]),
                     ),
-        ),
-        if (destaques.length > 1) ...[
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(destaques.length, (index) => AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: paginaDestaque == index ? 20 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: paginaDestaque == index ? verde : Colors.white30,
-                borderRadius: BorderRadius.circular(8),
+                    Text(
+                      total.toString(),
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            )),
-          ),
-        ],
-        if (destaques.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          const Text('FILMES E SÉRIES', style: TextStyle(
-            color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
-          )),
-          const SizedBox(height: 12),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: destaques.length,
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 160,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.68,
             ),
-            itemBuilder: (context, index) => _construirCardVOD(destaques[index]),
           ),
-        ],
+        );
+      }).toList(),
+    );
+  }
 
-      ],
+  Widget construirConteudo() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compacto = constraints.maxHeight < 480 ||
+            constraints.maxWidth < 420;
+        final padding = compacto ? 10.0 : 20.0;
+        final alturaBanner = constraints.maxHeight < 480
+            ? 125.0
+            : constraints.maxHeight < 650
+                ? 165.0
+                : 210.0;
+        final destaques = _destaquesReais;
+        final larguraConteudo =
+            (constraints.maxWidth - padding * 2).clamp(0.0, double.infinity);
+
+        return ListView(
+          padding: EdgeInsets.all(padding),
+          children: [
+            Text(
+              'Bem-vindo ao Mundo Play TV',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: compacto ? 18 : 24,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Seu entretenimento começa aqui.',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: compacto ? 11 : 14,
+              ),
+            ),
+            SizedBox(height: compacto ? 10 : 18),
+            const Text(
+              'CATEGORIAS',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _construirAtalhosCategorias(larguraConteudo, compacto),
+            SizedBox(height: compacto ? 10 : 18),
+            _construirBannerAtualizacao(),
+            const SizedBox(height: 8),
+            const Text(
+              'EM DESTAQUE',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.1,
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: alturaBanner,
+              child: _carregandoResumo
+                  ? const Center(child: CircularProgressIndicator())
+                  : destaques.isEmpty
+                      ? Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: painel,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text(
+                              'Os destaques aparecerão aqui quando houver filmes ou séries no catálogo.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white60),
+                            ),
+                          ),
+                        )
+                      : PageView.builder(
+                          key: ValueKey(_versaoResumo),
+                          itemCount: destaques.length,
+                          onPageChanged: (index) =>
+                              setState(() => paginaDestaque = index),
+                          itemBuilder: (context, index) =>
+                              construirDestaque(destaques[index]),
+                        ),
+            ),
+            if (destaques.length > 1) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  destaques.length,
+                  (index) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: paginaDestaque == index ? 20 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: paginaDestaque == index ? verde : Colors.white30,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (destaques.isNotEmpty) ...[
+              SizedBox(height: compacto ? 14 : 24),
+              const Text(
+                'FILMES E SÉRIES',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.1,
+                ),
+              ),
+              const SizedBox(height: 12),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: destaques.length,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: compacto ? 130 : 160,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.68,
+                ),
+                itemBuilder: (context, index) =>
+                    _construirCardVOD(destaques[index]),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
