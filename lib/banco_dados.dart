@@ -597,6 +597,28 @@ class BancoDados {
       });
     }
 
+    // Resolve novamente a classificação usando o registro principal e
+    // todos os conjuntos alternativos recebidos para a mesma URL. Isso
+    // também acontece durante a importação atual, não apenas na próxima
+    // reclassificação de versão do catálogo.
+    if (encontrouConflito) {
+      final candidatos = <Map<String, Object?>>[
+        metadadosAtuais,
+        ...alternativas,
+      ];
+      final resultado = _resolverClassificacoes(
+        candidatos.map(_classificarMetadados).toList(),
+      );
+      atualizacao.addAll({
+        'tipo': resultado.categoria.name,
+        'confianca': resultado.confianca,
+        'evidencias': jsonEncode(resultado.evidencias),
+        'alertas': jsonEncode(resultado.alertas),
+        'temporada': resultado.temporada?.toString(),
+        'episodio': resultado.episodio?.toString(),
+      });
+    }
+
     if (atualizacao.isEmpty && !encontrouConflito) {
       return;
     }
