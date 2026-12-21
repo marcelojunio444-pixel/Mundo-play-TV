@@ -39,7 +39,7 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _avancandoFila = false;
 
   bool _carregando = true;
-  bool _telaCheia = false;
+  bool _telaCheia = true;
   bool _alterandoTelaCheia = false;
   bool _controlesVisiveis = true;
   Timer? _timerOcultarControles;
@@ -59,6 +59,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _tituloAtual = widget.titulo;
     _indiceFila = widget.indiceInicial;
     _cabecalhosAtuais = Map<String, String>.from(widget.httpHeaders);
+    unawaited(_configurarTelaCheiaInicial());
     _iniciarPlayer();
   }
 
@@ -105,6 +106,21 @@ class _PlayerPageState extends State<PlayerPage> {
       // Metadados de cabeçalho inválidos não bloqueiam o player.
     }
     return resultado;
+  }
+
+  Future<void> _configurarTelaCheiaInicial() async {
+    try {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+      );
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } catch (_) {
+      // A reprodução continua mesmo se o dispositivo não permitir
+      // ocultar as barras do sistema.
+    }
   }
 
   Future<void> _iniciarPlayer() async {
@@ -161,6 +177,7 @@ class _PlayerPageState extends State<PlayerPage> {
         _carregando = false;
         _erro = null;
       });
+      _agendarOcultacaoControles();
     } catch (e) {
       if (novoController != null &&
           identical(_controller, novoController)) {
