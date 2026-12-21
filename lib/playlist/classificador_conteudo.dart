@@ -351,8 +351,6 @@ class ClassificadorConteudo {
     ).hasMatch(grupoNormalizado) ||
         RegExp(r'\b24\s*(?:h|horas?)\b').hasMatch(nomeNormalizado);
     final segmentosUrl = uri!.pathSegments.map(normalizar).toList();
-    final caminhoIndicaCanal =
-        segmentosUrl.any(_caminhosCanal.contains);
     final caminhoIndicaSerie =
         segmentosUrl.any(_caminhosSerie.contains);
     final nomeIndicaEpisodio =
@@ -537,8 +535,9 @@ class ClassificadorConteudo {
     final identificadorRadio =
         RegExp(r'\b(radio|radios|web radio)\b')
             .hasMatch(nomeNormalizado);
-    final grupoIndicaRadio = pontos[CategoriaClassificada.radio]! > 0;
-    final possuiSinalRadio = identificadorRadio || grupoIndicaRadio;
+    final possuiSinalRadio = identificadorRadio ||
+        grupoIndicaRadio ||
+        pontos[CategoriaClassificada.radio]! > 0;
 
     // Metadados EPG também aparecem em entradas VOD de alguns provedores.
     // Se grupo, caminho ou metadado já apontou filme/série, não somamos
