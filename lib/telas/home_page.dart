@@ -129,8 +129,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         provedorId: 'padrao',
       );
       if (mounted) await _carregarResumoCatalogo(id);
-    } catch (_) {
-      // A Home continua acessível; uma falha permite nova tentativa na próxima abertura.
+    } catch (erro) {
+      // Não ocultar falhas de migração/reclassificação: sem isso a Home
+      // parece funcionar, mas mantém contagens antigas sem explicar o motivo.
+      if (mounted) {
+        mostrarMensagem('Falha ao atualizar a classificação: $erro');
+      }
     }
   }
 
