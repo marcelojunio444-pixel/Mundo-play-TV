@@ -559,16 +559,31 @@ class BancoDados {
     } else if (tipoAtual != 'naoClassificado' &&
         tipoRecebido != 'naoClassificado' &&
         tipoAtual != tipoRecebido) {
-      atualizacao.addAll({
-        'tipo': 'naoClassificado',
-        'confianca': 0.0,
-        'temporada': null,
-        'episodio': null,
-        'alertas': jsonEncode([
-          'A mesma URL foi declarada em categorias diferentes na playlist.',
-          'Registro mantido em Não classificados até resolver o conflito.',
-        ]),
-      });
+      // Uma URL duplicada pode aparecer em mais de um grupo do provedor.
+      // Não descarte automaticamente a classificação já obtida: preserve
+      // a decisão com maior confiança. Só marque como ambígua quando as
+      // duas classificações conflitantes tiverem a mesma confiança.
+      if (confiancaRecebida > confiancaAtual) {
+        atualizacao.addAll({
+          'tipo': tipoRecebido,
+          'confianca': confiancaRecebida,
+          'evidencias': recebido['evidencias'],
+          'alertas': recebido['alertas'],
+          'temporada': recebido['temporada'],
+          'episodio': recebido['episodio'],
+        });
+      } else if (confiancaRecebida == confiancaAtual) {
+        atualizacao.addAll({
+          'tipo': 'naoClassificado',
+          'confianca': 0.0,
+          'temporada': null,
+          'episodio': null,
+          'alertas': jsonEncode([
+            'A mesma URL foi declarada em categorias diferentes com a mesma confiança.',
+            'Registro mantido em Não classificados por ambiguidade real.',
+          ]),
+        });
+      }
     } else if (tipoAtual == tipoRecebido &&
         confiancaRecebida > confiancaAtual) {
       atualizacao.addAll({
