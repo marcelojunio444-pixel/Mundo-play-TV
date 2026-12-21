@@ -595,7 +595,6 @@ class _PlayerPageState extends State<PlayerPage> {
 
       unawaited(
         SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
         ]),
