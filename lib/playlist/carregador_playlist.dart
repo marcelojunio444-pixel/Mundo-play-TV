@@ -173,7 +173,6 @@ class CarregadorPlaylist {
       final diretivasRegistro = <String, String>{};
 
       int totalProcessado = 0;
-      int registrosIgnorados = 0;
       int numeroLinha = 0;
 
       await for (final linhaOriginal in linhas) {
