@@ -25,6 +25,34 @@ void main() {
       expect(resultado.categoria, CategoriaClassificada.canal);
     });
 
+    test('reconhece grupo M3U de canais em chinês', () {
+      final resultado = classificador.classificar(
+        nome: 'MILF',
+        grupo: '成人频道',
+        url: 'https://cdn.example/milf.m3u8',
+      );
+
+      expect(resultado.categoria, CategoriaClassificada.canal);
+    });
+
+    test('reconhece subdomínio live sem grupo-title', () {
+      final resultado = classificador.classificar(
+        nome: 'MyCamTV MILF',
+        url: 'http://live.example.com/milf.m3u8',
+      );
+
+      expect(resultado.categoria, CategoriaClassificada.canal);
+    });
+
+    test('não trata qualquer m3u8 como canal automaticamente', () {
+      final resultado = classificador.classificar(
+        nome: 'Conteúdo desconhecido',
+        url: 'https://cdn.example/content.m3u8',
+      );
+
+      expect(resultado.categoria, CategoriaClassificada.naoClassificado);
+    });
+
     test('preserva episódio real como série', () {
       final resultado = classificador.classificar(
         nome: 'Sweet Home S01E02',
