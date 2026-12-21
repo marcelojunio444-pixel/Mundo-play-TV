@@ -31,6 +31,7 @@ class CarregadorPlaylist {
   int totalRegistrosValidos = 0;
   int registrosIgnorados = 0;
   int bytesRecebidos = 0;
+  int tempoAnaliseMicros = 0;
 
   CarregadorPlaylist({
     http.Client? cliente,
@@ -57,6 +58,7 @@ class CarregadorPlaylist {
     totalRegistrosValidos = 0;
     registrosIgnorados = 0;
     bytesRecebidos = 0;
+    tempoAnaliseMicros = 0;
 
     final url = endereco.trim();
 
@@ -295,11 +297,14 @@ class CarregadorPlaylist {
         // Analisa diretamente um registro.
         // Evita criar ResultadoAnalisePlaylist e listas
         // temporárias para cada conteúdo da playlist.
+        final cronometroAnalise = Stopwatch()..start();
         final item = _analisador.analisarRegistro(
           extinfAtual,
           linha,
           diretivas: Map<String, String>.from(diretivasRegistro),
         );
+        cronometroAnalise.stop();
+        tempoAnaliseMicros += cronometroAnalise.elapsedMicroseconds;
         diretivasRegistro.clear();
 
         if (item == null) {
