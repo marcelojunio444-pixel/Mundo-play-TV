@@ -295,10 +295,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         catalogoAtualId = idDefinitivo;
         carregandoCatalogo = false;
       });
-      unawaited(_reclassificarEAtualizarResumo(idDefinitivo));
+      // Só confirma a conclusão depois de atualizar o resumo da Home.
+      await _reclassificarEAtualizarResumo(idDefinitivo);
+      if (!mounted) return;
 
       mostrarMensagem(
-        'Importação concluída: $total conteúdos.',
+        'Lista carregada e processada: $total conteúdos gravados no SQLite.',
       );
     } catch (_) {
       final idAnterior = await _catalogoDefinitivo;
