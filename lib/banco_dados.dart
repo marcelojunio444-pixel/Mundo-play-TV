@@ -951,6 +951,67 @@ class BancoDados {
       where: 'id = ? AND provedor_id = ?',
       whereArgs: [catalogoId, provedorId],
     );
+
+    // A classificação pode mudar após uma atualização do app.
+    // Atualiza os totais persistidos para que o painel nunca mostre
+    // contagens antigas depois da reclassificação em segundo plano.
+    final diagnosticos = await db.query(
+      _tabelaCatalogos,
+      columns: ['diagnostico_json'],
+      where: 'id = ? AND provedor_id = ?',
+      whereArgs: [catalogoId, provedorId],
+      limit: 1,
+    );
+    if (diagnosticos.isNotEmpty) {
+      Map<String, Object?> resumo = {};
+      try {
+        final decodificado = jsonDecode(
+          diagnosticos.first['diagnostico_json']?.toString() ?? '{}',
+        );
+        if (decodificado is Map) {
+          resumo = Map<String, Object?>.from(decodificado);
+        }
+      } catch (_) {
+        resumo = {};
+      }
+
+      final porTipo = <String, int>{};
+      for (final tipo in [
+        'canal',
+        'radio',
+        'filme',
+        'serie',
+        'naoClassificado',
+      ]) {
+        final contagem = await db.rawQuery(
+          '''
+          SELECT COUNT(*) AS total
+          FROM $_tabela
+          WHERE catalogo_id = ? AND provedor_id = ? AND tipo = ?
+          ''',
+          [catalogoId, provedorId, tipo],
+        );
+        porTipo[tipo] = Sqflite.firstIntValue(contagem) ?? 0;
+      }
+      resumo['por_tipo'] = porTipo;
+      final total = await db.rawQuery(
+        '''
+        SELECT COUNT(*) AS total
+        FROM $_tabela
+        WHERE catalogo_id = ? AND provedor_id = ?
+        ''',
+        [catalogoId, provedorId],
+      );
+      resumo['total_sqlite'] = Sqflite.firstIntValue(total) ?? 0;
+
+      await db.update(
+        _tabelaCatalogos,
+        {'diagnostico_json': jsonEncode(resumo)},
+        where: 'id = ? AND provedor_id = ?',
+        whereArgs: [catalogoId, provedorId],
+      );
+    }
+
     return totalAtualizado;
   }
 
