@@ -850,7 +850,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 : 210.0;
         final destaques = _destaquesReais;
         final larguraConteudo =
-            (constraints.maxWidth - padding * 2).clamp(0.0, double.infinity);
+            (constraints.maxWidth - padding * 2)
+                .clamp(0.0, double.infinity)
+                .toDouble();
 
         return ListView(
           padding: EdgeInsets.all(padding),
