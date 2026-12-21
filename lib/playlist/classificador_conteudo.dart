@@ -349,7 +349,7 @@ class ClassificadorConteudo {
     final grupoOuNome24Horas = RegExp(
       r'\b24\s*(?:h|horas?)\b',
     ).hasMatch(grupoNormalizado) ||
-        RegExp(r'\\b24\\s*(?:h|horas?)\\b')
+        RegExp(r'\b24\s*(?:h|horas?)\b')
             .hasMatch(nomeNormalizado);
 
     if (grupoOuNome24Horas) {
