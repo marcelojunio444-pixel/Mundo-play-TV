@@ -56,10 +56,10 @@ void main() {
 
     test('interpreta tipos declarados pelo servidor em formatos variados', () {
       final casos = <MapEntry<Map<String, String>, CategoriaClassificada>>[
-        MapEntry({'tvg-type': 'movie'}, CategoriaClassificada.filme),
-        MapEntry({'content_type': 'TV Series'}, CategoriaClassificada.serie),
-        MapEntry({'stream-type': 'linear'}, CategoriaClassificada.canal),
-        MapEntry({'media-type': 'radio station'}, CategoriaClassificada.radio),
+        const MapEntry({'tvg-type': 'movie'}, CategoriaClassificada.filme),
+        const MapEntry({'content_type': 'TV Series'}, CategoriaClassificada.serie),
+        const MapEntry({'stream-type': 'linear'}, CategoriaClassificada.canal),
+        const MapEntry({'media-type': 'radio station'}, CategoriaClassificada.radio),
       ];
 
       for (final caso in casos) {
