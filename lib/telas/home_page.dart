@@ -355,10 +355,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  void selecionarCategoria(String nome) {
-    final telaPequena = MediaQuery.of(context).size.width < 900;
+  bool _usaMenuLateral(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return media.size.width >= 900 ||
+        (media.orientation == Orientation.landscape &&
+            media.size.width >= 700);
+  }
 
-    if (telaPequena) {
+  void selecionarCategoria(String nome) {
+    final usaMenuLateral = _usaMenuLateral(context);
+
+    if (!usaMenuLateral) {
       Navigator.pop(context);
     } else if (menuExpandido) {
       setState(() {
@@ -849,7 +856,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final telaGrande = constraints.maxWidth >= 900;
+        final telaGrande = _usaMenuLateral(context);
+        final menuCompacto = constraints.maxWidth < 900;
 
         return Scaffold(
           backgroundColor: fundo,
@@ -893,7 +901,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         left: 0,
                         top: 0,
                         bottom: 0,
-                        child: construirMenu(false),
+                        child: construirMenu(menuCompacto),
                       ),
                   ],
                 )
