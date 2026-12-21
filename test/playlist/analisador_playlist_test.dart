@@ -412,6 +412,19 @@ https://cdn.exemplo.com/stream/opaque-series
       expect(resultado.canais, isEmpty);
     });
 
+
+    test('usa #EXTGRP quando group-title do EXTINF está vazio', () {
+      final item = analisador.analisarRegistro(
+        '#EXTINF:-1 group-title="",Canal recebido do servidor',
+        'https://cdn.example/opaque/stream',
+        diretivas: const {'group-title': 'Channels'},
+      );
+
+      expect(item, isNotNull);
+      expect(item!.grupo, 'Channels');
+      expect(item.tipo, TipoConteudo.canal);
+    });
+
     test('Deve preservar grupo e cabeçalhos recebidos como diretivas M3U', () {
       final item = analisador.analisarRegistro(
         '#EXTINF:-1,Canal com cabeçalhos',
