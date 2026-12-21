@@ -310,8 +310,10 @@ class ClassificadorConteudo {
     final uri = Uri.tryParse(url.trim());
 
     final urlValida = uri != null &&
-        (uri.scheme.toLowerCase() == 'http' ||
-            uri.scheme.toLowerCase() == 'https') &&
+        const esquemasCatalogaveis = {
+          'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
+        };
+    esquemasCatalogaveis.contains(uri.scheme.toLowerCase()) &&
         uri.host.isNotEmpty;
 
     if (nomeNormalizado.isEmpty) {
@@ -344,7 +346,7 @@ class ClassificadorConteudo {
     // Não podemos deixar palavras como "anime" ou "doramas" sobrescrever
     // essa indicação e deslocar o registro para o catálogo de séries.
     final grupoOuNome24Horas = RegExp(
-      r'\\b24\\s*(?:h|horas?)\\b',
+      r'\b24\s*(?:h|horas?)\b',
     ).hasMatch(grupoNormalizado) ||
         RegExp(r'\\b24\\s*(?:h|horas?)\\b')
             .hasMatch(nomeNormalizado);
