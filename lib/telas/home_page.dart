@@ -191,7 +191,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       final bruto = jsonDecode(item['atributos']?.toString() ?? '{}');
       if (bruto is Map) {
-        for (final chave in ['tvg-logo', 'cover', 'cover_big', 'poster', 'stream_icon', 'logo']) {
+        // VOD deve priorizar arte de capa. tvg-logo é normalmente
+        // o logotipo de um canal e não deve substituir o pôster de uma série.
+        for (final chave in ['cover_big', 'cover', 'poster', 'stream_icon', 'tvg-logo', 'logo']) {
           final valor = bruto[chave]?.toString().trim() ?? '';
           final uri = Uri.tryParse(valor);
           if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
@@ -1222,7 +1224,13 @@ class _CatalogoPageState extends State<CatalogoPage> {
     } catch (_) {
       // Metadados opcionais não podem bloquear a tela de detalhes.
     }
-    final logo = atributos['tvg-logo'] ?? atributos['cover'] ?? '';
+    final logo = atributos['cover_big'] ??
+        atributos['cover'] ??
+        atributos['poster'] ??
+        atributos['stream_icon'] ??
+        atributos['tvg-logo'] ??
+        atributos['logo'] ??
+        '';
     final descricao = atributos['description'] ?? atributos['plot'] ?? '';
     final ano = atributos['year'] ?? atributos['release-year'] ?? '';
     final genero = atributos['genre'] ?? '';
