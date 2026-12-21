@@ -55,6 +55,22 @@ https://exemplo.com/live/mtv
       expect(resultado.canais.single.tipo, TipoConteudo.canal);
     });
 
+    test('Grupo 24H ANIMES deve ser Live TV, não Série', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="24H ANIMES",Anime 24 Horas
+https://exemplo.com/live/anime-24h.m3u8
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais.length, 1);
+      expect(resultado.series, isEmpty);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais.single.tipo, TipoConteudo.canal);
+    });
+
     test('Deve reconhecer grupos de provedores com nomes variados', () {
       const playlist = '''
 #EXTM3U
