@@ -358,6 +358,30 @@ https://cdn.exemplo.com/audio/opaque-stream
       expect(resultado.naoClassificados, isEmpty);
     });
 
+    test('Metadados EPG genéricos não podem transformar filme em não classificado', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="movie.123" tvg-name="Filme 123" group-title="Filmes",Filme sem caminho explícito
+https://cdn.exemplo.com/stream/opaque-movie
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.filmes.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Metadados EPG genéricos não podem transformar série em não classificada', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="series.123" tvg-name="Série 123" group-title="Séries",Série sem caminho explícito
+https://cdn.exemplo.com/stream/opaque-series
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.series.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais, isEmpty);
+    });
+
     test('Deve preservar grupo e cabeçalhos recebidos como diretivas M3U', () {
       final item = analisador.analisarRegistro(
         '#EXTINF:-1,Canal com cabeçalhos',
