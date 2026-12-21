@@ -340,7 +340,29 @@ class ClassificadorConteudo {
         .where((parte) => parte.isNotEmpty)
         .toList();
 
+    // Grupos "24H ..." representam canais/transmissões contínuas.
+    // Não podemos deixar palavras como "anime" ou "doramas" sobrescrever
+    // essa indicação e deslocar o registro para o catálogo de séries.
+    final grupoOuNome24Horas = RegExp(
+      r'\\b24\\s*(?:h|horas?)\\b',
+    ).hasMatch(grupoNormalizado) ||
+        RegExp(r'\\b24\\s*(?:h|horas?)\\b')
+            .hasMatch(nomeNormalizado);
+
+    if (grupoOuNome24Horas) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        9,
+        'Identificação de transmissão contínua 24 horas.',
+      );
+    }
+
     for (final entrada in gruposConhecidos.entries) {
+      if (grupoOuNome24Horas &&
+          entrada.key == CategoriaClassificada.serie) {
+        continue;
+      }
+
       final corresponde = entrada.value.any((conhecido) {
         return partesGrupo.any(
           (parte) => _grupoCorresponde(parte, conhecido),
