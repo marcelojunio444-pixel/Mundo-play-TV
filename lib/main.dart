@@ -9,6 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // O Mundo Play TV usa uma interface horizontal em celulares e TVs.
+  // A orientação é definida antes da primeira tela para evitar salto de layout.
   // Permite as duas orientações de paisagem para respeitar a rotação física.
   if (defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS) {
