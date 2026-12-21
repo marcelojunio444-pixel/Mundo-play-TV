@@ -110,7 +110,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     {'nome': 'TV ao vivo', 'descricao': 'Canais de televisão', 'icone': Icons.live_tv, 'tipo': 'canal'},
     {'nome': 'Filmes', 'descricao': 'Catálogo de filmes', 'icone': Icons.movie, 'tipo': 'filme'},
     {'nome': 'Séries', 'descricao': 'Temporadas e episódios', 'icone': Icons.video_library, 'tipo': 'serie'},
-    {'nome': 'Não classificados', 'descricao': 'Conteúdos preservados sem classificação segura', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
     {'nome': 'Rádios', 'descricao': 'Estações de rádio', 'icone': Icons.radio, 'tipo': 'radio'},
   ];
 
@@ -152,7 +151,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (mounted) setState(() => _carregandoResumo = true);
     try {
-      const tipos = ['canal', 'filme', 'serie', 'radio', 'naoClassificado'];
+      const tipos = ['canal', 'filme', 'serie', 'radio'];
       final totais = await Future.wait<int>(
         tipos.map((tipo) => banco.contarItensCatalogo(
           catalogoId: id, provedorId: 'padrao', tipo: tipo,
@@ -396,7 +395,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       {'nome': 'TV ao vivo', 'icone': Icons.live_tv, 'tipo': 'canal'},
       {'nome': 'Filmes', 'icone': Icons.movie, 'tipo': 'filme'},
       {'nome': 'Séries', 'icone': Icons.video_library, 'tipo': 'serie'},
-      {'nome': 'Não classificados', 'icone': Icons.help_outline, 'tipo': 'naoClassificado'},
       if (possuiRadio) {'nome': 'Rádios', 'icone': Icons.radio, 'tipo': 'radio'},
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Histórico', 'icone': Icons.history},
@@ -760,7 +758,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       child: const Padding(
                         padding: EdgeInsets.all(20),
                         child: Text(
-                          'Os destaques aparecerão aqui quando houver conteúdos classificados no catálogo.',
+                          'Os destaques aparecerão aqui quando houver filmes ou séries no catálogo.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: Colors.white60),
                         ),
@@ -800,7 +798,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             _construirResumoCategoria(nome: 'TV ao vivo', tipo: 'canal', icone: Icons.live_tv),
             _construirResumoCategoria(nome: 'Filmes', tipo: 'filme', icone: Icons.movie),
             _construirResumoCategoria(nome: 'Séries', tipo: 'serie', icone: Icons.video_library),
-            _construirResumoCategoria(nome: 'Não classificados', tipo: 'naoClassificado', icone: Icons.help_outline),
             if (possuiRadio)
               _construirResumoCategoria(nome: 'Rádios', tipo: 'radio', icone: Icons.radio),
           ],
