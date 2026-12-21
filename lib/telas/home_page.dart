@@ -366,16 +366,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void selecionarCategoria(String nome) {
-    if (nome == 'Trocar lista') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const LoginPage(forcarLogin: true),
-        ),
-      );
-      return;
-    }
-
     final usaMenuLateral = _usaMenuLateral(context);
 
     if (!usaMenuLateral) {
@@ -384,6 +374,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       setState(() {
         menuExpandido = false;
       });
+    }
+
+    if (nome == 'Trocar lista') {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const LoginPage(forcarLogin: true),
+        ),
+      );
+      return;
     }
 
     if (nome == 'Início') return;
