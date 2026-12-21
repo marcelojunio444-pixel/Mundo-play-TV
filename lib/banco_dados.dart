@@ -9,7 +9,7 @@ import 'package:mundo_play_tv/playlist/classificador_conteudo.dart';
 
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
-  static const int _versaoBanco = 7;
+  static const int _versaoBanco = 8;
   static const int versaoClassificador = 6;
 
   static const String _tabela = 'itens_playlist';
@@ -108,6 +108,10 @@ class BancoDados {
         if (versaoAntiga < 7) {
           await _migrarParaVersao7(db);
         }
+
+        if (versaoAntiga < 8) {
+          await _migrarParaVersao8(db);
+        }
       },
     );
   }
@@ -121,6 +125,7 @@ class BancoDados {
         ativo INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT '$statusImportando',
         classificador_versao INTEGER NOT NULL DEFAULT 5,
+        diagnostico_json TEXT NOT NULL DEFAULT '{}',
         criado_em INTEGER NOT NULL,
         UNIQUE (provedor_id, versao)
       )
@@ -335,6 +340,13 @@ class BancoDados {
     await db.execute('''
       ALTER TABLE $_tabelaCatalogos
       ADD COLUMN classificador_versao INTEGER NOT NULL DEFAULT 1
+    ''');
+  }
+
+  static Future<void> _migrarParaVersao8(Database db) async {
+    await db.execute('''
+      ALTER TABLE $_tabelaCatalogos
+      ADD COLUMN diagnostico_json TEXT NOT NULL DEFAULT '{}'
     ''');
   }
 
@@ -781,6 +793,47 @@ class BancoDados {
     // A contagem total do catálogo é feita uma única vez ao concluir
     // a importação; recalculá-la em cada lote degrada listas grandes.
     return novosRegistros;
+  }
+
+  /// Persiste as métricas da importação para auditoria posterior.
+  Future<void> salvarDiagnosticoCatalogo({
+    required int catalogoId,
+    required String provedorId,
+    required Map<String, Object?> diagnostico,
+  }) async {
+    final db = await database;
+    await db.update(
+      _tabelaCatalogos,
+      {'diagnostico_json': jsonEncode(diagnostico)},
+      where: 'id = ? AND provedor_id = ?',
+      whereArgs: [catalogoId, provedorId],
+    );
+  }
+
+  /// Retorna o diagnóstico do catálogo ativo sem carregar os itens.
+  Future<Map<String, Object?>> obterDiagnosticoCatalogoAtivo({
+    String provedorId = 'padrao',
+  }) async {
+    final db = await database;
+    final linhas = await db.query(
+      _tabelaCatalogos,
+      columns: ['diagnostico_json'],
+      where: 'provedor_id = ? AND ativo = 1',
+      whereArgs: [provedorId],
+      limit: 1,
+    );
+    if (linhas.isEmpty) return {};
+    try {
+      final valor = jsonDecode(
+        linhas.first['diagnostico_json']?.toString() ?? '{}',
+      );
+      if (valor is Map) {
+        return Map<String, Object?>.from(valor);
+      }
+    } catch (_) {
+      // Um diagnóstico antigo ou inválido não bloqueia o catálogo.
+    }
+    return {};
   }
 
   Future<int?> obterCatalogoAtivoId({
