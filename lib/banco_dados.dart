@@ -1454,11 +1454,20 @@ class BancoDados {
     String provedorId = 'padrao',
   }) async {
     final db = await database;
-    return db.delete(
-      'itens_usuario',
-      where: 'provedor_id = ? AND favorito = 1 AND tipo = ?',
-      whereArgs: [provedorId, tipo],
-    );
+    return db.transaction((txn) async {
+      final removidos = await txn.update(
+        'itens_usuario',
+        {'favorito': 0},
+        where: 'provedor_id = ? AND favorito = 1 AND tipo = ?',
+        whereArgs: [provedorId, tipo],
+      );
+      await txn.delete(
+        'itens_usuario',
+        where: 'provedor_id = ? AND favorito = 0 AND reproduzido_em IS NULL',
+        whereArgs: [provedorId],
+      );
+      return removidos;
+    });
   }
 
   /// Remove somente o histórico de reprodução de uma categoria.
@@ -1467,11 +1476,20 @@ class BancoDados {
     String provedorId = 'padrao',
   }) async {
     final db = await database;
-    return db.delete(
-      'itens_usuario',
-      where: 'provedor_id = ? AND reproduzido_em IS NOT NULL AND tipo = ?',
-      whereArgs: [provedorId, tipo],
-    );
+    return db.transaction((txn) async {
+      final removidos = await txn.update(
+        'itens_usuario',
+        {'reproduzido_em': null, 'reproducoes': 0},
+        where: 'provedor_id = ? AND reproduzido_em IS NOT NULL AND tipo = ?',
+        whereArgs: [provedorId, tipo],
+      );
+      await txn.delete(
+        'itens_usuario',
+        where: 'provedor_id = ? AND favorito = 0 AND reproduzido_em IS NULL',
+        whereArgs: [provedorId],
+      );
+      return removidos;
+    });
   }
 
   /// Limpa favoritos e histórico do usuário, sem apagar a playlist importada.
