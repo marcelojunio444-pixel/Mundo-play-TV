@@ -749,39 +749,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _construirResumoCategoria({
-    required String nome,
-    required String tipo,
-    required IconData icone,
-  }) {
-    final total = _contagens[tipo] ?? 0;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () => abrirCatalogo(nome),
-      child: Container(
-        width: 150,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: painel, borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white10),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icone, color: verde, size: 22),
-            const SizedBox(height: 10),
-            Text(nome, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            const SizedBox(height: 4),
-            Text(total.toString(), style: const TextStyle(
-              color: Colors.white, fontSize: 21, fontWeight: FontWeight.bold,
-            )),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget construirConteudo() {
     final destaques = _destaquesReais;
     return ListView(
@@ -858,21 +825,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             itemBuilder: (context, index) => _construirCardVOD(destaques[index]),
           ),
         ],
-        const SizedBox(height: 24),
-        const Text('SEU CATÁLOGO', style: TextStyle(
-          color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
-        )),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10, runSpacing: 10,
-          children: [
-            _construirResumoCategoria(nome: 'TV ao vivo', tipo: 'canal', icone: Icons.live_tv),
-            _construirResumoCategoria(nome: 'Filmes', tipo: 'filme', icone: Icons.movie),
-            _construirResumoCategoria(nome: 'Séries', tipo: 'serie', icone: Icons.video_library),
-            if (possuiRadio)
-              _construirResumoCategoria(nome: 'Rádios', tipo: 'radio', icone: Icons.radio),
-          ],
-        ),
+
       ],
     );
   }
