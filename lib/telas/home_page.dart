@@ -9,6 +9,7 @@ import '../banco_dados.dart';
 import '../playlist/sincronizador_playlist.dart';
 import '../servicos/servico_atualizacao.dart';
 import 'player_page.dart';
+import 'login_page.dart';
 
  
 // Compartilhado pela lista principal e pelas telas de favoritos/histórico.
@@ -365,6 +366,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void selecionarCategoria(String nome) {
+    if (nome == 'Trocar lista') {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const LoginPage(forcarLogin: true),
+        ),
+      );
+      return;
+    }
+
     final usaMenuLateral = _usaMenuLateral(context);
 
     if (!usaMenuLateral) {
@@ -411,6 +422,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       {'nome': 'Favoritos', 'icone': Icons.favorite},
       {'nome': 'Histórico', 'icone': Icons.history},
       {'nome': 'Configurações', 'icone': Icons.settings},
+      {'nome': 'Trocar lista', 'icone': Icons.swap_horiz},
     ];
 
     return Container(
