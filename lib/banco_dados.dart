@@ -728,72 +728,78 @@ class BancoDados {
       );
     }
 
-    // Um bloco recebido é persistido em uma única transação. As consultas
-    // de URLs existentes são divididas em grupos de 400 para respeitar
-    // limites de parâmetros do SQLite em versões Android diferentes.
-    await db.transaction((txn) async {
-      final urls = lote.map((item) => item.url).toSet().toList();
-      final registrosPorUrl = <String, Map<String, Object?>>{};
+    // Cada bloco configurado é persistido em uma única transação.
+    // As consultas de URLs existentes usam grupos de 400 parâmetros,
+    // compatíveis com limites conservadores do SQLite no Android.
+    for (var blocoInicio = 0; blocoInicio < itens.length; blocoInicio += tamanhoLote) {
+      final blocoFim = (blocoInicio + tamanhoLote < itens.length)
+          ? blocoInicio + tamanhoLote
+          : itens.length;
+      final lote = itens.sublist(blocoInicio, blocoFim);
 
-      const limiteParametrosSqlite = 400;
-      for (var inicio = 0; inicio < urls.length; inicio += limiteParametrosSqlite) {
-        final fim = (inicio + limiteParametrosSqlite < urls.length)
-            ? inicio + limiteParametrosSqlite
-            : urls.length;
-        final urlsConsulta = urls.sublist(inicio, fim);
-        if (urlsConsulta.isEmpty) continue;
+      await db.transaction((txn) async {
+        final urls = lote.map((item) => item.url).toSet().toList();
+        final registrosPorUrl = <String, Map<String, Object?>>{};
 
-        final marcadores = List.filled(urlsConsulta.length, '?').join(', ');
-        final existentes = await txn.rawQuery(
-          '''
-          SELECT *
-          FROM $_tabela
-          WHERE catalogo_id = ?
-            AND provedor_id = ?
-            AND url IN ($marcadores)
-          ''',
-          [idCatalogo, provedorId, ...urlsConsulta],
-        );
+        const limiteParametrosSqlite = 400;
+        for (var inicio = 0; inicio < urls.length; inicio += limiteParametrosSqlite) {
+          final fim = (inicio + limiteParametrosSqlite < urls.length)
+              ? inicio + limiteParametrosSqlite
+              : urls.length;
+          final urlsConsulta = urls.sublist(inicio, fim);
+          if (urlsConsulta.isEmpty) continue;
 
-        for (final registro in existentes) {
-          registrosPorUrl[registro['url'] as String] =
-              Map<String, Object?>.from(registro);
-        }
-      }
-
-      for (final item in lote) {
-        final recebido = _converterItem(item, provedorId, idCatalogo);
-        final url = item.url;
-        final existente = registrosPorUrl[url];
-
-        if (existente == null) {
-          final id = await txn.insert(
-            _tabela,
-            recebido,
-            conflictAlgorithm: ConflictAlgorithm.ignore,
+          final marcadores = List.filled(urlsConsulta.length, '?').join(', ');
+          final existentes = await txn.rawQuery(
+            '''
+            SELECT *
+            FROM $_tabela
+            WHERE catalogo_id = ?
+              AND provedor_id = ?
+              AND url IN ($marcadores)
+            ''',
+            [idCatalogo, provedorId, ...urlsConsulta],
           );
 
-          if (id != 0) {
-            novosRegistros++;
-            registrosPorUrl[url] = {...recebido, 'id': id};
-          } else {
-            // Protege contra colisão inesperada sem descartar metadados.
-            final encontrados = await txn.query(
-              _tabela,
-              where: 'catalogo_id = ? AND provedor_id = ? AND url = ?',
-              whereArgs: [idCatalogo, provedorId, url],
-              limit: 1,
-            );
-            if (encontrados.isNotEmpty) {
-              registrosPorUrl[url] =
-                  Map<String, Object?>.from(encontrados.first);
-            }
+          for (final registro in existentes) {
+            registrosPorUrl[registro['url'] as String] =
+                Map<String, Object?>.from(registro);
           }
-        } else {
-          await _mesclarRegistroExistente(txn, existente, recebido);
         }
-      }
-    });
+
+        for (final item in lote) {
+          final recebido = _converterItem(item, provedorId, idCatalogo);
+          final url = item.url;
+          final existente = registrosPorUrl[url];
+
+          if (existente == null) {
+            final id = await txn.insert(
+              _tabela,
+              recebido,
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+
+            if (id != 0) {
+              novosRegistros++;
+              registrosPorUrl[url] = {...recebido, 'id': id};
+            } else {
+              // Protege contra colisão inesperada sem descartar metadados.
+              final encontrados = await txn.query(
+                _tabela,
+                where: 'catalogo_id = ? AND provedor_id = ? AND url = ?',
+                whereArgs: [idCatalogo, provedorId, url],
+                limit: 1,
+              );
+              if (encontrados.isNotEmpty) {
+                registrosPorUrl[url] =
+                    Map<String, Object?>.from(encontrados.first);
+              }
+            }
+          } else {
+            await _mesclarRegistroExistente(txn, existente, recebido);
+          }
+        }
+      });
     }
 
     // Retorna somente os registros novos deste lote.
