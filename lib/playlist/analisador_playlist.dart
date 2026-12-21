@@ -245,8 +245,17 @@ class AnalisadorPlaylist {
     // Diretivas M3U associadas ao próximo endereço são preservadas
     // junto aos atributos do registro, sem substituir EXTINF.
     for (final entrada in diretivas.entries) {
-      if (entrada.value.trim().isNotEmpty) {
-        atributos.putIfAbsent(entrada.key.toLowerCase(), () => entrada.value);
+      final chave = entrada.key.toLowerCase();
+      final valor = entrada.value.trim();
+      if (valor.isEmpty) continue;
+
+      // #EXTGRP pode complementar um group-title vazio declarado no
+      // EXTINF. putIfAbsent não substitui a chave quando ela existe vazia.
+      if (chave == 'group-title' &&
+          (atributos[chave]?.trim().isEmpty ?? true)) {
+        atributos[chave] = valor;
+      } else {
+        atributos.putIfAbsent(chave, () => valor);
       }
     }
 
