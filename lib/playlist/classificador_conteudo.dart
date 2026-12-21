@@ -151,16 +151,28 @@ class ClassificadorConteudo {
     'filmes': CategoriaClassificada.filme,
     'vod': CategoriaClassificada.filme,
     'video on demand': CategoriaClassificada.filme,
+    'pelicula': CategoriaClassificada.filme,
+    'peliculas': CategoriaClassificada.filme,
+    'movie on demand': CategoriaClassificada.filme,
     'series': CategoriaClassificada.serie,
     'serie': CategoriaClassificada.serie,
     'show': CategoriaClassificada.serie,
     'shows': CategoriaClassificada.serie,
     'tv show': CategoriaClassificada.serie,
     'tv shows': CategoriaClassificada.serie,
+    'tv series': CategoriaClassificada.serie,
+    'season': CategoriaClassificada.serie,
+    'seasons': CategoriaClassificada.serie,
     'episode': CategoriaClassificada.serie,
     'episodes': CategoriaClassificada.serie,
     'live': CategoriaClassificada.canal,
     'live tv': CategoriaClassificada.canal,
+    'linear': CategoriaClassificada.canal,
+    'linear tv': CategoriaClassificada.canal,
+    'television': CategoriaClassificada.canal,
+    'televisao': CategoriaClassificada.canal,
+    'television en vivo': CategoriaClassificada.canal,
+    'en vivo': CategoriaClassificada.canal,
     'channel': CategoriaClassificada.canal,
     'channels': CategoriaClassificada.canal,
     'tv': CategoriaClassificada.canal,
@@ -170,6 +182,8 @@ class ClassificadorConteudo {
     'radios': CategoriaClassificada.radio,
     'web radio': CategoriaClassificada.radio,
     'web radios': CategoriaClassificada.radio,
+    'radio station': CategoriaClassificada.radio,
+    'audio channel': CategoriaClassificada.radio,
   };
 
   static const List<String> _chavesCategoria = [
@@ -424,7 +438,7 @@ class ClassificadorConteudo {
         continue;
       }
 
-      final categoria = _categoriasDeclaradas[valor];
+      final categoria = _categoriaDeclarada(valor);
 
       if (categoria != null) {
         adicionarPontos(
@@ -542,7 +556,7 @@ class ClassificadorConteudo {
         continue;
       }
 
-      final categoria = _categoriasDeclaradas[valor];
+      final categoria = _categoriaDeclarada(valor);
 
       if (categoria != null) {
         adicionarPontos(
@@ -752,6 +766,23 @@ class ClassificadorConteudo {
     );
   }
 
+  CategoriaClassificada? _categoriaDeclarada(String valor) {
+    final normalizado = normalizar(valor);
+    final exata = _categoriasDeclaradas[normalizado];
+    if (exata != null) return exata;
+
+    // Alguns servidores acrescentam o protocolo/formato ao tipo declarado,
+    // por exemplo "Live TV - HLS" ou "Movie (VOD)". Só aceitamos quando
+    // um alias completo aparece como expressão delimitada e sem conflito.
+    final encontradas = <CategoriaClassificada>{};
+    for (final entrada in _categoriasDeclaradas.entries) {
+      if (_grupoCorresponde(normalizado, entrada.key)) {
+        encontradas.add(entrada.value);
+      }
+    }
+    return encontradas.length == 1 ? encontradas.single : null;
+  }
+
   bool _grupoCorresponde(String grupo, String conhecido) {
     if (grupo == conhecido) {
       return true;
@@ -763,8 +794,8 @@ class ClassificadorConteudo {
       return false;
     }
 
-    // Idiomas sem separação por espaços (ex.: 频道 em chinês).
-    if (RegExp(r'[^\\x00-\\x7F]').hasMatch(conhecido)) {
+    // Idiomas sem separação por espaços (ex.: 频道).
+    if (RegExp(r'[^\x00-\x7F]').hasMatch(conhecido)) {
       return grupo.contains(conhecido);
     }
 
