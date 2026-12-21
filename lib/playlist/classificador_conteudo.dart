@@ -357,13 +357,20 @@ class ClassificadorConteudo {
         segmentosUrl.any(_caminhosSerie.contains);
     final nomeIndicaEpisodio =
         _padroesEpisodio.any((padrao) => padrao.hasMatch(nomeNormalizado));
-    final grupoAnime24Horas = possuiIndicacao24Horas &&
-        (grupoNormalizado.contains('anime') ||
-            nomeNormalizado.contains('anime')) &&
-        !caminhoIndicaSerie &&
-        !nomeIndicaEpisodio;
+    final grupoIndicaRadio = gruposConhecidos[
+      CategoriaClassificada.radio
+    ]!.any(
+      (conhecido) => partesGrupo.any(
+        (parte) => _grupoCorresponde(parte, conhecido),
+      ),
+    );
+    // Grupos 24H de conteúdo temático (ex.: 24H DORAMAS / 24H ANIMES)
+    // são canais lineares, não catálogos de séries. Só preservamos série
+    // quando há evidência estrutural de episódio ou caminho /series/.
     final grupoOuNome24Horas = possuiIndicacao24Horas &&
-        (caminhoIndicaCanal || grupoAnime24Horas);
+        !caminhoIndicaSerie &&
+        !nomeIndicaEpisodio &&
+        !grupoIndicaRadio;
 
     if (grupoOuNome24Horas) {
       adicionarPontos(
