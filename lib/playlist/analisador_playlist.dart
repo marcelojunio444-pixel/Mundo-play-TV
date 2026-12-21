@@ -302,7 +302,11 @@ class AnalisadorPlaylist {
 
     final esquema = uri.scheme.toLowerCase();
 
-    if ((esquema != 'http' && esquema != 'https') ||
+    const esquemasCatalogaveis = {
+      'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
+    };
+
+    if (!esquemasCatalogaveis.contains(esquema) ||
         !uri.hasAuthority ||
         uri.host.isEmpty) {
       return null;
