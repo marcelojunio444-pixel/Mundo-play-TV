@@ -360,6 +360,45 @@ class ClassificadorConteudo {
       );
     }
 
+    // Uma declaração explícita de tipo do próprio provedor tem precedência
+    // sobre o nome do grupo. "group-title" organiza o catálogo, mas não
+    // substitui o tipo de mídia declarado em tvg-type/content_type/etc.
+    final atributosDeclarados = <String, String>{
+      for (final entrada in atributos.entries)
+        normalizar(entrada.key): normalizar(entrada.value),
+    };
+    final tiposDeclarados = <CategoriaClassificada>{};
+    for (final chave in _chavesCategoria) {
+      final valor = atributosDeclarados[normalizar(chave)];
+      if (valor == null || valor.isEmpty) continue;
+      final categoria = _categoriaDeclarada(valor);
+      if (categoria != null) tiposDeclarados.add(categoria);
+    }
+    if (tiposDeclarados.length == 1) {
+      final categoria = tiposDeclarados.single;
+      return ResultadoClassificacao(
+        categoria: categoria,
+        confianca: 1,
+        evidencias: const [
+          'Tipo de mídia declarado explicitamente pelo provedor.',
+        ],
+        alertas: const [],
+      );
+    }
+    if (tiposDeclarados.length > 1) {
+      return ResultadoClassificacao(
+        categoria: CategoriaClassificada.naoClassificado,
+        confianca: 0,
+        evidencias: const [
+          'O provedor declarou tipos de mídia incompatíveis no mesmo registro.',
+        ],
+        alertas: const [
+          'Metadados explícitos de tipo entram em conflito.',
+          'Conteúdo preservado em Não classificados para evitar classificação arbitrária.',
+        ],
+      );
+    }
+
     // 1. Analisa os grupos informados pelo provedor.
     final partesGrupo = grupoNormalizado
         .split(_separadoresGrupo)
@@ -423,32 +462,8 @@ class ClassificadorConteudo {
       }
     }
 
-    // 2. Analisa atributos e metadados.
-    final atributosNormalizados = <String, String>{};
-
-    for (final entrada in atributos.entries) {
-      atributosNormalizados[normalizar(entrada.key)] =
-          normalizar(entrada.value);
-    }
-
-    for (final chave in _chavesCategoria) {
-      final valor = atributosNormalizados[normalizar(chave)];
-
-      if (valor == null || valor.isEmpty) {
-        continue;
-      }
-
-      final categoria = _categoriaDeclarada(valor);
-
-      if (categoria != null) {
-        adicionarPontos(
-          categoria,
-          7,
-          'Metadado do provedor declara a categoria.',
-        );
-        break;
-      }
-    }
+    // 2. Normaliza os atributos para as evidências auxiliares.
+    final atributosNormalizados = atributosDeclarados;
 
     // 3. Identifica temporada e episódio.
     int? temporada;
