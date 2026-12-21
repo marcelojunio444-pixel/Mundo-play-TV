@@ -1918,6 +1918,15 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           const Divider(color: Colors.white12),
           for (final entrada in linhas.entries)
             _linhaDiagnostico(entrada.key, entrada.value),
+          if (_numero(tipos['naoClassificado']) != '0')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _abrirNaoClassificados,
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Consultar conteúdos sem categoria'),
+              ),
+            ),
         ],
       ),
     );
@@ -1931,6 +1940,22 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
           Expanded(child: Text(titulo, style: const TextStyle(color: Colors.white70, fontSize: 12))),
           Text(_numero(valor), style: const TextStyle(color: _verde, fontSize: 12, fontWeight: FontWeight.bold)),
         ],
+      ),
+    );
+  }
+
+  Future<void> _abrirNaoClassificados() async {
+    final id = await _banco.obterCatalogoAtivoId();
+    if (!mounted || id == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CatalogoPage(
+          titulo: 'Outros conteúdos',
+          tipo: 'naoClassificado',
+          catalogoId: id,
+          catalogoDefinitivo: Future<int?>.value(id),
+        ),
       ),
     );
   }
