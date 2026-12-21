@@ -355,6 +355,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  // Em paisagem, celulares largos usam uma barra lateral compacta;
+  // em telas menores, o menu continua sendo um drawer para não esmagar o catálogo.
   bool _usaMenuLateral(BuildContext context) {
     final media = MediaQuery.of(context);
     return media.size.width >= 900 ||
