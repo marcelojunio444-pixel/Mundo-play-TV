@@ -327,8 +327,8 @@ class _PlayerPageState extends State<PlayerPage> {
           SystemUiMode.edgeToEdge,
         );
 
+        // O aplicativo permanece em paisagem mesmo ao sair da tela cheia.
         await SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
         ]);
@@ -690,21 +690,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                     child: VideoPlayer(controller),
                                   ),
                                 ),
-                              ),
-                              Center(
-                                child: FittedBox(
-                                  fit: BoxFit.contain,
-                                  child: SizedBox(
-                                    width: controller.value.size.width > 0
-                                        ? controller.value.size.width
-                                        : 16,
-                                    height: controller.value.size.height > 0
-                                        ? controller.value.size.height
-                                        : 9,
-                                    child: VideoPlayer(controller),
-                                  ),
-                                ),
-                              ),
+                              ),,
                               GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: _alternarControles,
