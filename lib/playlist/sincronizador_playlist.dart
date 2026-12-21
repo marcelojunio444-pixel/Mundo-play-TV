@@ -350,6 +350,8 @@ class SincronizadorPlaylist {
         }
       }
 
+      cronometroImportacao.stop();
+
       if (totalSalvo == 0) {
         throw StateError('A playlist não possui conteúdos válidos.');
       }
@@ -381,7 +383,6 @@ class SincronizadorPlaylist {
         );
       }
 
-      cronometroImportacao.stop();
       final totalValidos = _carregador.totalRegistrosValidos;
       final tempoAnalise = Duration(microseconds: _carregador.tempoAnaliseMicros);
       final tempoTotal = cronometroImportacao.elapsed;
