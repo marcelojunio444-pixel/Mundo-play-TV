@@ -162,8 +162,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // substitutos de destaque, pois isso mistura as áreas do IPTV.
       final resultados = await Future.wait<List<Map<String, Object?>>>(
         [
-          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'filme', limite: 8),
-          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'serie', limite: 8),
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'filme', limite: 24),
+          banco.buscarPaginaCatalogo(catalogoId: id, provedorId: 'padrao', tipo: 'serie', limite: 24),
         ],
       );
       final destaques = <Map<String, Object?>>[
@@ -521,7 +521,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         children: [
           if (imagem.isNotEmpty)
             Image.network(imagem, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              errorBuilder: (_, __, ___) => _construirCapaFallback(nome, tipo)),
+          if (imagem.isEmpty) _construirCapaFallback(nome, tipo),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -547,6 +548,56 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _construirCapaFallback(String nome, String tipo) {
+    return Container(
+      color: painel,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(tipo == 'filme' ? Icons.movie_outlined : Icons.video_library_outlined,
+            color: roxo, size: 34),
+          const SizedBox(height: 8),
+          Text(nome, maxLines: 3, overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirCardVOD(Map<String, Object?> item) {
+    final nome = item['nome']?.toString() ?? 'Sem título';
+    final tipo = item['_tipo']?.toString() ?? '';
+    final imagem = _imagemDoItem(item);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => abrirCatalogo(tipo == 'filme' ? 'Filmes' : 'Séries'),
+      child: Container(
+        decoration: BoxDecoration(color: painel,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white10)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: imagem.isEmpty
+            ? _construirCapaFallback(nome, tipo)
+            : Image.network(imagem, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _construirCapaFallback(nome, tipo))),
+          Padding(padding: const EdgeInsets.all(8), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tipo == 'filme' ? 'FILME' : 'SÉRIE',
+                style: const TextStyle(color: verde, fontSize: 9, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text(nome, maxLines: 2, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+            ],
+          )),
+        ]),
       ),
     );
   }
@@ -771,6 +822,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       itemBuilder: (context, index) => construirDestaque(destaques[index]),
                     ),
         ),
+        if (destaques.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const Text('FILMES E SÉRIES', style: TextStyle(
+            color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 1.1,
+          )),
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: destaques.length,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 160,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.68,
+            ),
+            itemBuilder: (context, index) => _construirCardVOD(destaques[index]),
+          ),
+        ],
         if (destaques.length > 1) ...[
           const SizedBox(height: 10),
           Row(
