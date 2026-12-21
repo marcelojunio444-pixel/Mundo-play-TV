@@ -1192,59 +1192,19 @@ class _CatalogoPageState extends State<CatalogoPage> {
   Future<bool> _validarPinParental() async {
     const armazenamento = FlutterSecureStorage();
     final pinSalvo = await armazenamento.read(
-      key: 'mundo_play_pin_parental',
-    );
-    if (pinSalvo == null || pinSalvo.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(
-            'Conteúdo restrito. Configure um PIN parental nas Configurações.',
-          )),
-        );
-      }
-      return false;
-    }
-
-    final controller = TextEditingController();
-    final informado = await showDialog<bool>(
+          key: 'mundo_play_pin_parental',
+        ) ??
+        '0000';
+    final informado = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: painel,
-        title: const Text('Controle parental',
-            style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            hintText: 'Digite o PIN',
-            hintStyle: TextStyle(color: Colors.white54),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(
-              context,
-              controller.text == pinSalvo,
-            ),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
+      builder: (context) => const _DialogoPinNumerico(),
     );
-    controller.dispose();
-    if (informado == false && mounted) {
+    if (informado != null && informado != pinSalvo && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('PIN parental incorreto.')),
       );
     }
-    return informado == true;
+    return informado != null && informado == pinSalvo;
   }
 
   Future<void> abrirDetalhes(Map<String, Object?> item) async {
@@ -1672,46 +1632,14 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
     if (restrito) {
       const armazenamento = FlutterSecureStorage();
       final pinSalvo = await armazenamento.read(
-        key: 'mundo_play_pin_parental',
-      );
-      if (pinSalvo == null || pinSalvo.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text(
-              'Conteúdo restrito. Configure um PIN parental nas Configurações.',
-            )),
-          );
-        }
-        return;
-      }
-      final controller = TextEditingController();
-      final valido = await showDialog<bool>(
+            key: 'mundo_play_pin_parental',
+          ) ??
+          '0000';
+      final informado = await showDialog<String>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Controle parental'),
-          content: TextField(
-            controller: controller,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(
-                context,
-                controller.text == pinSalvo,
-              ),
-              child: const Text('Confirmar'),
-            ),
-          ],
-        ),
+        builder: (context) => const _DialogoPinNumerico(),
       );
-      controller.dispose();
-      if (valido != true) return;
+      if (informado == null || informado != pinSalvo) return;
     }
 
     if (!mounted) return;
@@ -1817,6 +1745,95 @@ class _ListaUsuarioPageState extends State<ListaUsuarioPage> {
           );
         },
       ),
+    );
+  }
+}
+
+class _DialogoPinNumerico extends StatefulWidget {
+  const _DialogoPinNumerico();
+
+  @override
+  State<_DialogoPinNumerico> createState() => _DialogoPinNumericoState();
+}
+
+class _DialogoPinNumericoState extends State<_DialogoPinNumerico> {
+  String _valor = '';
+
+  @override
+  Widget build(BuildContext context) {
+    const painel = Color(0xFF151529);
+    const roxo = Color(0xFF793BFF);
+    const verde = Color(0xFF00E5A0);
+    return AlertDialog(
+      backgroundColor: painel,
+      title: const Text('Controle parental', style: TextStyle(color: Colors.white)),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(4, (i) => Container(
+                width: 42,
+                height: 50,
+                margin: const EdgeInsets.symmetric(horizontal: 5),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF090914),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: i < _valor.length ? roxo : Colors.white30),
+                ),
+                child: Text(i < _valor.length ? '●' : '',
+                  style: const TextStyle(color: verde, fontSize: 17)),
+              )),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: List.generate(10, (i) => Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 1),
+                  child: SizedBox(
+                    height: 40,
+                    child: OutlinedButton(
+                      onPressed: _valor.length == 4 ? null : () => setState(() => _valor += '$i'),
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                      ),
+                      child: Text('$i', style: const TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ),
+              )),
+            ),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: _valor.isEmpty ? null : () => setState(() => _valor = ''),
+                  child: const Text('Limpar'),
+                ),
+                TextButton(
+                  onPressed: _valor.isEmpty ? null : () => setState(() => _valor = _valor.substring(0, _valor.length - 1)),
+                  child: const Text('Apagar'),
+                ),
+                const Spacer(),
+                const Text('Código pin padrão: 0000',
+                  style: TextStyle(color: Colors.white54, fontSize: 9)),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        ElevatedButton(
+          onPressed: _valor.length == 4 ? () => Navigator.pop(context, _valor) : null,
+          style: ElevatedButton.styleFrom(backgroundColor: roxo),
+          child: const Text('Confirmar'),
+        ),
+      ],
     );
   }
 }
