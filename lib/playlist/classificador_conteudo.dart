@@ -309,11 +309,12 @@ class ClassificadorConteudo {
     // A URL é interpretada uma única vez.
     final uri = Uri.tryParse(url.trim());
 
+    const esquemasCatalogaveis = {
+      'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
+    };
     final urlValida = uri != null &&
-        const esquemasCatalogaveis = {
-          'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
-        };
-    esquemasCatalogaveis.contains(uri.scheme.toLowerCase()) &&
+        esquemasCatalogaveis.contains(uri.scheme.toLowerCase()) &&
+        uri.hasAuthority &&
         uri.host.isNotEmpty;
 
     if (nomeNormalizado.isEmpty) {
@@ -322,7 +323,7 @@ class ClassificadorConteudo {
 
     if (url.trim().isEmpty || !urlValida) {
       alertas.add(
-        'Endereço não é uma URL HTTP ou HTTPS válida.',
+        'Endereço não utiliza um protocolo de mídia reconhecido.',
       );
     }
 
