@@ -27,6 +27,11 @@ class CarregadorPlaylist {
 
   bool _encerrado = false;
 
+  int totalExtinf = 0;
+  int totalRegistrosValidos = 0;
+  int registrosIgnorados = 0;
+  int bytesRecebidos = 0;
+
   CarregadorPlaylist({
     http.Client? cliente,
     AnalisadorPlaylist? analisador,
@@ -47,6 +52,11 @@ class CarregadorPlaylist {
         'O carregador já foi encerrado.',
       );
     }
+
+    totalExtinf = 0;
+    totalRegistrosValidos = 0;
+    registrosIgnorados = 0;
+    bytesRecebidos = 0;
 
     final url = endereco.trim();
 
@@ -151,6 +161,10 @@ class CarregadorPlaylist {
           : utf8.decoder;
 
       final linhas = resposta.stream
+          .map((bloco) {
+            bytesRecebidos += bloco.length;
+            return bloco;
+          })
           .transform(decoder)
           .transform(const LineSplitter())
           .timeout(tempoLimite);
@@ -190,6 +204,7 @@ class CarregadorPlaylist {
         }
 
         if (linha.startsWith('#EXTINF:')) {
+          totalExtinf++;
           if (linhaExtinf != null) {
             registrosIgnorados++;
           }
@@ -276,12 +291,28 @@ class CarregadorPlaylist {
         }
 
         totalProcessado++;
+        totalRegistrosValidos++;
 
         yield item;
       }
 
       if (linhaExtinf != null) {
         registrosIgnorados++;
+      }
+
+      final tamanhoDeclarado = int.tryParse(
+        resposta.headers['content-length'] ?? '',
+      );
+      final codificacaoConteudo =
+          resposta.headers['content-encoding']?.toLowerCase() ?? '';
+      if (tamanhoDeclarado != null &&
+          (codificacaoConteudo.isEmpty || codificacaoConteudo == 'identity') &&
+          bytesRecebidos != tamanhoDeclarado) {
+        throw ErroCarregamentoPlaylist(
+          'A transferência foi interrompida: o servidor declarou '
+          '$tamanhoDeclarado bytes, mas o aplicativo recebeu '
+          '$bytesRecebidos bytes. O catálogo anterior foi preservado.',
+        );
       }
 
       if (totalProcessado == 0) {
