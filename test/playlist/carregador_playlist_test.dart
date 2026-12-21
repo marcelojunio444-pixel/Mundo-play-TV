@@ -100,6 +100,82 @@ https://exemplo.com/movie/filme.mp4
       carregador.dispose();
     });
 
+    test('Deve preservar diretivas M3U e cabeçalhos por transmissão', () async {
+      final cliente = ClienteHttpFalso(
+        (_) async => criarResposta('''
+#EXTM3U
+#EXTINF:-1,Canal com metadados de reprodução
+#EXTGRP:Canais
+#EXTVLCOPT:http-user-agent=PlayerCompat/2.0
+#EXTVLCOPT:http-referrer=https://portal.exemplo/
+#EXTHTTP:{"Origin":"https://portal.exemplo","Cookie":"sessao=abc"}
+https://cdn.exemplo.com/live/canal.m3u8
+'''),
+      );
+      final carregador = CarregadorPlaylist(cliente: cliente);
+
+      final itens = await carregador
+          .carregar('https://exemplo.com/lista.m3u')
+          .toList();
+
+      expect(itens, hasLength(1));
+      expect(itens.single.tipo, TipoConteudo.canal);
+      expect(itens.single.grupo, 'Canais');
+      expect(itens.single.atributos['http-user-agent'], 'PlayerCompat/2.0');
+      expect(itens.single.atributos['http-referrer'], 'https://portal.exemplo/');
+      expect(itens.single.atributos['http-origin'], 'https://portal.exemplo');
+      expect(itens.single.atributos['http-cookie'], 'sessao=abc');
+
+      carregador.dispose();
+    });
+
+    test('Deve preservar diretivas M3U adicionais sem descartá-las', () async {
+      final cliente = ClienteHttpFalso(
+        (_) async => criarResposta('''
+#EXTM3U
+#EXTINF:-1 tvg-type="movie",Filme com metadados extras
+#EXTALB:Álbum original
+#EXTART:Artista original
+#EXTGENRE:Documentário
+#EXTVENDOR:campo específico do provedor
+https://cdn.exemplo.com/movie/item.mp4
+'''),
+      );
+      final carregador = CarregadorPlaylist(cliente: cliente);
+      final itens = await carregador
+          .carregar('https://exemplo.com/lista.m3u')
+          .toList();
+
+      expect(itens, hasLength(1));
+      expect(itens.single.tipo, TipoConteudo.filme);
+      expect(itens.single.atributos['m3u-extalb'], 'Álbum original');
+      expect(itens.single.atributos['m3u-extart'], 'Artista original');
+      expect(itens.single.atributos['m3u-extgenre'], 'Documentário');
+      expect(
+        itens.single.atributos['m3u-extvendor'],
+        'campo específico do provedor',
+      );
+      carregador.dispose();
+    });
+
+    test('Tipo explícito do provedor prevalece sobre grupo conflitante', () async {
+      final cliente = ClienteHttpFalso(
+        (_) async => criarResposta('''
+#EXTM3U
+#EXTINF:-1 tvg-type="movie" group-title="Live TV",Item declarado como filme
+https://cdn.exemplo.com/arquivo.mp4
+'''),
+      );
+      final carregador = CarregadorPlaylist(cliente: cliente);
+      final itens = await carregador
+          .carregar('https://exemplo.com/lista.m3u')
+          .toList();
+
+      expect(itens, hasLength(1));
+      expect(itens.single.tipo, TipoConteudo.filme);
+      carregador.dispose();
+    });
+
     test('Deve enviar requisição GET com cabeçalhos esperados', () async {
       http.BaseRequest? requisicaoRecebida;
 

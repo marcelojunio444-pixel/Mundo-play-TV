@@ -1,91 +1,77 @@
+# Mundo Play TV
 
-# MUNDO PLAY TV
+Aplicativo Flutter para Android, com interface adaptável a celulares, tablets e Android TV.
 
-## Apresentação do Projeto
+## Estado do projeto
 
-O Mundo Play TV é um projeto de aplicativo de entretenimento digital, desenvolvido para oferecer uma experiência simples, organizada e agradável para assistir a conteúdos de televisão, filmes e séries.
+O projeto está em revisão funcional. A compilação e os testes automatizados verificam a integridade do código, mas **não substituem o teste no aparelho com uma playlist real**. Importações grandes, compatibilidade com provedores e reprodução precisam ser validadas em dispositivos reais antes de qualquer declaração de estabilidade.
 
-O objetivo é construir um aplicativo moderno, rápido, intuitivo e adaptável a diferentes tamanhos de tela.
+## Arquitetura atual
 
-## Identidade Visual
+- Flutter/Dart para interface e lógica do aplicativo.
+- SQLite local para catálogo, favoritos e histórico.
+- Importação M3U por fluxo (stream), com processamento progressivo e gravação em lotes.
+- Catálogos versionados: o catálogo ativo é preservado enquanto uma nova importação é preparada.
+- Consultas paginadas por cursor para evitar carregar o catálogo inteiro na memória.
+- Armazenamento seguro de credenciais com `flutter_secure_storage`.
+- Autenticação Xtream com conversão para o fluxo de importação M3U Plus.
+- Reprodução baseada atualmente em `video_player`.
 
-O aplicativo deverá respeitar a identidade visual original do Mundo Play TV, incluindo sua logo e a cor verde utilizada na referência visual original.
+## Importação e banco de dados
 
-A interface deverá ter aparência moderna, organizada e profissional.
+A importação atual grava lotes de 500 registros e usa SQLite com WAL. O tamanho do lote é um parâmetro de implementação, não uma garantia de desempenho universal.
 
-## Tela Inicial (Home)
+O banco principal está em `lib/banco_dados.dart`. O esquema atual usa catálogo versionado, itens de playlist e registros de interação do usuário. Alterações de esquema devem incluir migração compatível com bancos já instalados.
 
-A tela inicial deverá apresentar:
+A interface trabalha com páginas limitadas de registros e consulta o banco conforme a navegação. O desempenho com listas de 250 mil a 500 mil itens ainda precisa ser medido no aparelho de destino.
 
-- Carrossel de conteúdos em destaque.
-- Imagens de filmes e séries.
-- Acesso rápido às principais categorias.
-- Organização dos conteúdos em seções.
-- Navegação simples e intuitiva.
+## Recursos implementados no código
 
-## Menu Lateral Recolhível
+- Login por lista M3U e autenticação Xtream.
+- Classificação de canais, rádios, filmes, séries e itens não classificados.
+- Catálogo paginado, favoritos e histórico.
+- PIN parental para grupos adultos.
+- Detalhes de filmes e consulta de episódios armazenados no catálogo.
+- Avanço automático para o próximo episódio ao concluir a reprodução.
 
-O aplicativo deverá possuir um menu lateral que abre e fecha.
+A disponibilidade de metadados depende do conteúdo fornecido pelo provedor.
 
-- O menu deverá iniciar recolhido ou fechado.
-- Um botão permitirá abrir o menu.
-- Ao abrir, deverá apresentar as opções de navegação.
-- Ao fechar, deverá liberar o espaço da tela.
-- O menu não deverá ocupar permanentemente uma parte desnecessária da tela.
+## Atualização do aplicativo
 
-## Categorias Principais
+A Home verifica a versão publicada ao abrir e quando o aplicativo retorna ao primeiro plano. O APK só é baixado após ação do usuário, é gravado em arquivo e tem o SHA-256 conferido antes de abrir o instalador oficial do Android. A instalação exige confirmação do usuário e, conforme a versão do Android, autorização para instalar aplicativos desta fonte.
 
-O aplicativo deverá possuir as seguintes categorias:
+O manifesto de versão fica em `latest.json`. Para liberar uma atualização, é necessário publicar um APK de release com o mesmo identificador de pacote e a mesma chave de assinatura das versões anteriores, atualizar `versionCode`, `versionName`, URL e SHA-256 no manifesto. O APK de teste da CI usa o pacote `.preview` e assinatura de depuração; ele não é uma atualização da instalação de produção.
 
-1. TV ao vivo.
-2. Filmes.
-3. Séries.
+A chave de release foi gerada fora do repositório e deve ser guardada pelo responsável pelo projeto. O pacote de configuração contém o keystore e os valores necessários para cadastrar, manualmente, estes GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Nunca faça commit do keystore ou das senhas.
 
-Cada categoria deverá ter sua própria área de navegação e organização de conteúdo.
+O workflow `.github/workflows/release.yml` publica versões assinadas quando uma tag `v*` é enviada. Ele anexa o APK universal e o manifesto `latest.json`, com SHA-256. O atualizador consulta esse manifesto na release mais recente. O pacote `.preview` não exibe o banner de atualização, pois ele é destinado a teste lado a lado e não deve instalar o pacote de produção por engano.
 
-## Pesquisa
+Antes de criar uma tag de release, atualize `version` em `pubspec.yaml` com um `build number` maior que o da versão instalada (por exemplo, `1.0.3+4`) e envie uma tag correspondente (`v1.0.3`). Cadastre os quatro secrets de assinatura no GitHub antes de publicar.
 
-O aplicativo deverá possuir uma ferramenta de busca para facilitar a localização de canais, filmes e séries.
+Sem cadastrar os secrets, a publicação de release falhará intencionalmente. O APK de teste da CI é ARM64 e usa assinatura de depuração, para validar no telefone de teste com tamanho menor. A release de produção é compilada como APK universal. Para não sobrescrever nem desinstalar a instalação antiga sem conhecer sua assinatura, o novo pacote de release usa o identificador `com.mundoplaytv.next`; a prévia usa `com.mundoplaytv.next.preview`. Assim, o app antigo `com.mundoplaytv` permanece instalado. O banco SQLite não é migrado automaticamente entre identificadores diferentes, então será necessário importar a playlist novamente no novo app. O teste real de instalação/atualização em celular e Android TV ainda é necessário.
 
-## Compatibilidade
+## Pendências conhecidas
 
-O projeto deverá considerar:
+- Integração completa de EPG/XMLTV.
+- Mini-player.
+- Controles de seleção de áudio e legendas.
+- Contagem regressiva antes do próximo episódio.
+- Ferramentas de pular abertura e histórico local desses pontos.
+- Estratégia de fallback entre mecanismos de reprodução, caso testes reais demonstrem necessidade.
+- Revisão e consolidação de arquivos legados/duplicados.
+- Testes de integração e carga com playlists reais e grandes.
+- Medição de memória, tempo de importação, pesquisa e navegação em dispositivos reais.
 
-- Celulares Android.
-- Tablets.
-- Android TV.
-- Diferentes tamanhos e resoluções de tela.
+## Verificações antes de uma versão de produção
 
-A interface deverá ser adaptável, mantendo uma boa experiência tanto em telas pequenas quanto em televisores.
+1. Executar formatação, análise estática e testes automatizados.
+2. Gerar e instalar o APK de teste.
+3. Importar uma playlist real autorizada no aparelho.
+4. Verificar interrupção/reinício da importação, troca de catálogo e persistência dos dados.
+5. Medir memória e responsividade durante importação e navegação.
+6. Testar reprodução de canais, filmes e episódios em celular e Android TV.
 
-## Desempenho
+## Assinatura Android
 
-O desenvolvimento deverá priorizar:
+O APK de prévia da CI usa o sufixo de pacote `.preview` e assinatura de depuração. Ele é destinado a testes lado a lado e não substitui uma instalação de produção assinada com a chave original.
 
-- Carregamento eficiente.
-- Navegação rápida.
-- Organização do código.
-- Uso consciente de memória.
-- Redução de travamentos.
-- Interface responsiva.
-
-## Desenvolvimento
-
-O projeto será desenvolvido em Flutter e Dart, buscando uma estrutura organizada e preparada para futuras melhorias.
-
-## Etapas Futuras
-
-O projeto prevê a implementação progressiva de:
-
-- Interface completa.
-- Navegação entre categorias.
-- Catálogo de conteúdos.
-- Integração com fontes de conteúdo autorizadas.
-- Reprodução de vídeos.
-- Sistema de atualização de conteúdo.
-
-## Situação Atual
-
-O Mundo Play TV está em fase inicial de desenvolvimento.
-
-Esta documentação apresenta a proposta visual e funcional do aplicativo. Os recursos descritos serão implementados gradualmente no código-fonte.

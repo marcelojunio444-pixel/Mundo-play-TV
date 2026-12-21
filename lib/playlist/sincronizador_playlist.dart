@@ -45,7 +45,9 @@ class SincronizadorPlaylist {
   final bool _carregadorProprio;
   final bool _bancoProprio;
 
-  static const int tamanhoLotePadrao = 500;
+  // Bloco experimental: 50 mil registros por transação no SQLite.
+  // O acumulador permanece limitado; a playlist inteira não vai para a RAM.
+  static const int tamanhoLotePadrao = 50000;
 
   /// Bloqueio compartilhado entre todas as instâncias.
   static final Map<String, Future<void>> _travasPorProvedor = {};
@@ -297,18 +299,23 @@ class SincronizadorPlaylist {
     try {
       final lote = <ItemPlaylist>[];
       int totalSalvo = 0;
+      final cronometroImportacao = Stopwatch()..start();
+      var tempoGravacaoSqlite = Duration.zero;
 
       // Busca os conteúdos diretamente pelo carregador HTTP.
       await for (final item in _carregador.carregar(endereco)) {
         lote.add(item);
 
         if (lote.length >= tamanhoLote) {
+          final cronometroGravacao = Stopwatch()..start();
           final quantidade = await _banco.salvarLote(
-            List<ItemPlaylist>.from(lote),
+            lote,
             provedorId: provedorId,
             tamanhoLote: tamanhoLote,
             catalogoId: catalogoId,
           );
+          cronometroGravacao.stop();
+          tempoGravacaoSqlite += cronometroGravacao.elapsed;
 
           totalSalvo += quantidade;
           lote.clear();
@@ -323,12 +330,15 @@ class SincronizadorPlaylist {
 
       // Grava os conteúdos restantes, mesmo que sejam menos de 500.
       if (lote.isNotEmpty) {
+        final cronometroGravacao = Stopwatch()..start();
         final quantidade = await _banco.salvarLote(
-          List<ItemPlaylist>.from(lote),
+          lote,
           provedorId: provedorId,
           tamanhoLote: tamanhoLote,
           catalogoId: catalogoId,
         );
+        cronometroGravacao.stop();
+        tempoGravacaoSqlite += cronometroGravacao.elapsed;
 
         totalSalvo += quantidade;
         lote.clear();
@@ -340,9 +350,69 @@ class SincronizadorPlaylist {
         }
       }
 
+      cronometroImportacao.stop();
+
       if (totalSalvo == 0) {
         throw StateError('A playlist não possui conteúdos válidos.');
       }
+
+      // A confirmação usa a contagem real do SQLite, descontando URLs
+      // duplicadas que podem aparecer em grupos diferentes do provedor.
+      final totalInseridos = totalSalvo;
+      totalSalvo = await _banco.contarItensCatalogo(
+        catalogoId: catalogoId,
+        provedorId: provedorId,
+      );
+
+      if (totalSalvo == 0) {
+        throw StateError('A playlist não possui conteúdos únicos válidos.');
+      }
+
+      final porTipo = <String, int>{};
+      for (final tipo in [
+        'canal',
+        'radio',
+        'filme',
+        'serie',
+        'naoClassificado',
+      ]) {
+        porTipo[tipo] = await _banco.contarItensCatalogo(
+          catalogoId: catalogoId,
+          provedorId: provedorId,
+          tipo: tipo,
+        );
+      }
+
+      final totalValidos = _carregador.totalRegistrosValidos;
+      final tempoAnalise = Duration(microseconds: _carregador.tempoAnaliseMicros);
+      final tempoTotal = cronometroImportacao.elapsed;
+      final diagnostico = <String, Object?>{
+        'extinf_encontrados': _carregador.totalExtinf,
+        'registros_validos': totalValidos,
+        'registros_invalidos_ou_incompletos':
+            _carregador.registrosIgnorados,
+        'urls_duplicadas': totalValidos > totalInseridos
+            ? totalValidos - totalInseridos
+            : 0,
+        'novos_registros_sqlite': totalInseridos,
+        'total_sqlite': totalSalvo,
+        'bytes_recebidos': _carregador.bytesRecebidos,
+        'tempo_total_importacao_ms': tempoTotal.inMilliseconds,
+        'tempo_analise_classificacao_ms': tempoAnalise.inMilliseconds,
+        'tempo_gravacao_sqlite_ms': tempoGravacaoSqlite.inMilliseconds,
+        'tempo_recepcao_rede_e_processamento_restante_ms':
+            (tempoTotal - tempoAnalise - tempoGravacaoSqlite).inMilliseconds < 0
+                ? 0
+                : (tempoTotal - tempoAnalise - tempoGravacaoSqlite).inMilliseconds,
+        'por_tipo': porTipo,
+        'concluido_em': DateTime.now().toIso8601String(),
+      };
+
+      await _banco.salvarDiagnosticoCatalogo(
+        catalogoId: catalogoId,
+        provedorId: provedorId,
+        diagnostico: diagnostico,
+      );
 
       await _banco.ativarCatalogo(
         provedorId: provedorId,

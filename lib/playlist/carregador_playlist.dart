@@ -16,7 +16,9 @@ class ErroCarregamentoPlaylist implements Exception {
 }
 
 class CarregadorPlaylist {
-  static const Duration tempoLimitePadrao = Duration(seconds: 45);
+  // Timeout de inatividade entre blocos recebidos. Não é um limite
+  // para a duração total da importação; listas grandes podem levar minutos.
+  static const Duration tempoLimitePadrao = Duration(minutes: 3);
 
   final http.Client _cliente;
   final bool _clienteProprio;
@@ -24,6 +26,12 @@ class CarregadorPlaylist {
   final Duration tempoLimite;
 
   bool _encerrado = false;
+
+  int totalExtinf = 0;
+  int totalRegistrosValidos = 0;
+  int registrosIgnorados = 0;
+  int bytesRecebidos = 0;
+  int tempoAnaliseMicros = 0;
 
   CarregadorPlaylist({
     http.Client? cliente,
@@ -45,6 +53,12 @@ class CarregadorPlaylist {
         'O carregador já foi encerrado.',
       );
     }
+
+    totalExtinf = 0;
+    totalRegistrosValidos = 0;
+    registrosIgnorados = 0;
+    bytesRecebidos = 0;
+    tempoAnaliseMicros = 0;
 
     final url = endereco.trim();
 
@@ -149,14 +163,18 @@ class CarregadorPlaylist {
           : utf8.decoder;
 
       final linhas = resposta.stream
+          .map((bloco) {
+            bytesRecebidos += bloco.length;
+            return bloco;
+          })
           .transform(decoder)
           .transform(const LineSplitter())
           .timeout(tempoLimite);
 
       String? linhaExtinf;
+      final diretivasRegistro = <String, String>{};
 
       int totalProcessado = 0;
-      int registrosIgnorados = 0;
       int numeroLinha = 0;
 
       await for (final linhaOriginal in linhas) {
@@ -187,15 +205,85 @@ class CarregadorPlaylist {
         }
 
         if (linha.startsWith('#EXTINF:')) {
+          totalExtinf++;
           if (linhaExtinf != null) {
             registrosIgnorados++;
           }
 
           linhaExtinf = linha;
+          diretivasRegistro.clear();
+          continue;
+        }
+
+        if (linha.startsWith('#EXTGRP:')) {
+          if (linhaExtinf != null) {
+            final grupo = linha.substring('#EXTGRP:'.length).trim();
+            if (grupo.isNotEmpty) diretivasRegistro['group-title'] = grupo;
+          }
+          continue;
+        }
+
+        if (linha.startsWith('#EXTVLCOPT:')) {
+          if (linhaExtinf != null) {
+            final opcao = linha.substring('#EXTVLCOPT:'.length);
+            final separador = opcao.indexOf('=');
+            if (separador > 0) {
+              final chave = opcao.substring(0, separador).trim().toLowerCase();
+              final valor = opcao.substring(separador + 1).trim();
+              if (chave.startsWith('http-') && valor.isNotEmpty) {
+                diretivasRegistro[chave] = valor;
+              } else if (valor.isNotEmpty) {
+                diretivasRegistro['m3u-vlcopt-$chave'] = valor;
+              }
+            }
+          }
+          continue;
+        }
+
+        if (linha.startsWith('#EXTHTTP:')) {
+          if (linhaExtinf != null) {
+            final bruto = linha.substring('#EXTHTTP:'.length).trim();
+            try {
+              final cabecalhos = jsonDecode(bruto);
+              if (cabecalhos is Map) {
+                for (final entrada in cabecalhos.entries) {
+                  final chave = entrada.key.toString().trim().toLowerCase();
+                  final valor = entrada.value?.toString().trim() ?? '';
+                  if (chave.isNotEmpty && valor.isNotEmpty) {
+                    diretivasRegistro['http-$chave'] = valor;
+                  }
+                }
+              }
+            } on FormatException {
+              diretivasRegistro['m3u-exthttp'] = bruto;
+            }
+          }
           continue;
         }
 
         if (linha.startsWith('#')) {
+          if (linhaExtinf != null) {
+            final separador = linha.indexOf(':');
+            if (separador > 1) {
+              final nomeDiretiva = linha.substring(1, separador)
+                  .trim()
+                  .toLowerCase();
+              final valorDiretiva = linha.substring(separador + 1).trim();
+              if (nomeDiretiva.isNotEmpty && valorDiretiva.isNotEmpty) {
+                // Diretivas já tratadas acima não são duplicadas. As demais
+                // ficam preservadas para diagnóstico e evolução do parser.
+                final chave = 'm3u-$nomeDiretiva';
+                if (!diretivasRegistro.containsKey(chave)) {
+                  diretivasRegistro[chave] = valorDiretiva;
+                } else {
+                  diretivasRegistro['$chave-2'] = valorDiretiva;
+                }
+              }
+            } else if (linha.startsWith('#KODIPROP:')) {
+              diretivasRegistro['m3u-kodiprop'] =
+                  linha.substring('#KODIPROP:'.length).trim();
+            }
+          }
           continue;
         }
 
@@ -209,10 +297,15 @@ class CarregadorPlaylist {
         // Analisa diretamente um registro.
         // Evita criar ResultadoAnalisePlaylist e listas
         // temporárias para cada conteúdo da playlist.
+        final cronometroAnalise = Stopwatch()..start();
         final item = _analisador.analisarRegistro(
           extinfAtual,
           linha,
+          diretivas: Map<String, String>.from(diretivasRegistro),
         );
+        cronometroAnalise.stop();
+        tempoAnaliseMicros += cronometroAnalise.elapsedMicroseconds;
+        diretivasRegistro.clear();
 
         if (item == null) {
           registrosIgnorados++;
@@ -220,12 +313,28 @@ class CarregadorPlaylist {
         }
 
         totalProcessado++;
+        totalRegistrosValidos++;
 
         yield item;
       }
 
       if (linhaExtinf != null) {
         registrosIgnorados++;
+      }
+
+      final tamanhoDeclarado = int.tryParse(
+        resposta.headers['content-length'] ?? '',
+      );
+      final codificacaoConteudo =
+          resposta.headers['content-encoding']?.toLowerCase() ?? '';
+      if (tamanhoDeclarado != null &&
+          (codificacaoConteudo.isEmpty || codificacaoConteudo == 'identity') &&
+          bytesRecebidos != tamanhoDeclarado) {
+        throw ErroCarregamentoPlaylist(
+          'A transferência foi interrompida: o servidor declarou '
+          '$tamanhoDeclarado bytes, mas o aplicativo recebeu '
+          '$bytesRecebidos bytes. O catálogo anterior foi preservado.',
+        );
       }
 
       if (totalProcessado == 0) {

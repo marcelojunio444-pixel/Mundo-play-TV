@@ -174,7 +174,11 @@ class AnalisadorPlaylist {
   /// Retorna um único ItemPlaylist ou null quando inválido.
   ///
   /// Não cria listas de categorias nem ResultadoAnalisePlaylist.
-  ItemPlaylist? analisarRegistro(String extinf, String url) {
+  ItemPlaylist? analisarRegistro(
+    String extinf,
+    String url, {
+    Map<String, String> diretivas = const {},
+  }) {
     final cabecalho = extinf
         .replaceFirst('\uFEFF', '')
         .trim();
@@ -191,10 +195,18 @@ class AnalisadorPlaylist {
       return null;
     }
 
-    return _criarItem(cabecalho, endereco);
+    return _criarItem(
+      cabecalho,
+      endereco,
+      diretivas: diretivas,
+    );
   }
 
-  ItemPlaylist? _criarItem(String extinf, String url) {
+  ItemPlaylist? _criarItem(
+    String extinf,
+    String url, {
+    Map<String, String> diretivas = const {},
+  }) {
     final endereco = _normalizarUrl(url);
 
     if (endereco == null) {
@@ -228,6 +240,23 @@ class AnalisadorPlaylist {
       }
 
       atributos[chave] = valor;
+    }
+
+    // Diretivas M3U associadas ao próximo endereço são preservadas
+    // junto aos atributos do registro, sem substituir EXTINF.
+    for (final entrada in diretivas.entries) {
+      final chave = entrada.key.toLowerCase();
+      final valor = entrada.value.trim();
+      if (valor.isEmpty) continue;
+
+      // #EXTGRP pode complementar um group-title vazio declarado no
+      // EXTINF. putIfAbsent não substitui a chave quando ela existe vazia.
+      if (chave == 'group-title' &&
+          (atributos[chave]?.trim().isEmpty ?? true)) {
+        atributos[chave] = valor;
+      } else {
+        atributos.putIfAbsent(chave, () => valor);
+      }
     }
 
     final grupo = atributos['group-title'] ?? '';
@@ -282,7 +311,11 @@ class AnalisadorPlaylist {
 
     final esquema = uri.scheme.toLowerCase();
 
-    if ((esquema != 'http' && esquema != 'https') ||
+    const esquemasCatalogaveis = {
+      'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
+    };
+
+    if (!esquemasCatalogaveis.contains(esquema) ||
         !uri.hasAuthority ||
         uri.host.isEmpty) {
       return null;

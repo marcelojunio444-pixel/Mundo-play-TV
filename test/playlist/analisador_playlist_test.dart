@@ -27,6 +27,96 @@ https://exemplo.com/live/canal1.m3u8
       expect(resultado.canais.first.tipo, TipoConteudo.canal);
     });
 
+    test('Deve identificar uma rádio pelo grupo e caminho da URL', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Rádios",Rádio de Teste
+https://exemplo.com/radio/teste.aac
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.radios.length, 1);
+      expect(resultado.radios.single.tipo, TipoConteudo.radio);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Não deve classificar MTV como rádio apenas pelo nome', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Canais",MTV
+https://exemplo.com/live/mtv
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais.length, 1);
+      expect(resultado.radios, isEmpty);
+      expect(resultado.canais.single.tipo, TipoConteudo.canal);
+    });
+
+    test('Grupo 24H ANIMES deve ser Live TV, não Série', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="24H ANIMES",Anime 24 Horas
+https://exemplo.com/live/anime-24h.m3u8
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.canais.length, 1);
+      expect(resultado.series, isEmpty);
+      expect(resultado.filmes, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais.single.tipo, TipoConteudo.canal);
+    });
+
+    test('Deve preservar stream RTSP para catálogo mesmo sem suporte do player', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Canais",Canal RTSP
+rtsp://stream.exemplo.com:554/live/canal
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.total, 1);
+      expect(resultado.canais.single.url, 'rtsp://stream.exemplo.com:554/live/canal');
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('Deve reconhecer grupos de provedores com nomes variados', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="24H DORAMAS",Drama S01E02
+https://exemplo.com/series/drama/episodio.mp4
+#EXTINF:-1 group-title="Longas Metragens",Filme Brasileiro
+https://exemplo.com/vod/filme.mp4
+#EXTINF:-1 group-title="Web Radio FM",Estação Musical
+https://exemplo.com/radio/estacao.aac
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.series.length, 1);
+      expect(resultado.filmes.length, 1);
+      expect(resultado.radios.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('Deve reconhecer formatos alternativos de episódio', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Conteúdo",Minha Série S02 EP 013
+https://exemplo.com/series/minha-serie/episodio.mp4
+''';
+
+      final resultado = analisador.analisar(playlist);
+
+      expect(resultado.series.single.temporada, 2);
+      expect(resultado.series.single.episodio, 13);
+    });
+
     test('Deve identificar corretamente um filme', () {
       const playlist = '''
 #EXTM3U
@@ -144,8 +234,9 @@ https://exemplo.com/conteudo/arquivo
 ''';
 
       final resultado = analisador.analisar(playlist);
-      final item = resultado.naoClassificados.single;
+      final item = resultado.canais.single;
 
+      expect(item.tipo, TipoConteudo.canal);
       expect(item.tvgId, 'canal.teste');
       expect(item.tvgName, 'Nome, alternativo');
       expect(item.grupo, 'Categoria, especial');
@@ -239,6 +330,116 @@ https://exemplo.com/conteudo/terceiro
               resultado.filmes.length +
               resultado.series.length +
               resultado.naoClassificados.length);
+    });
+
+    test('Deve reconhecer canal por metadados M3U sem caminho específico', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="news.br" tvg-name="Canal News" tvg-logo="https://cdn.exemplo.com/news.png" group-title="Entretenimento",Canal News
+https://cdn.exemplo.com/stream/opaque-123
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('Deve reconhecer canal quando tvg-id e tvg-name estão presentes sem logo', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="news.br" tvg-name="Canal News" group-title="Entretenimento",Canal News
+https://cdn.exemplo.com/stream/opaque-no-logo
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('MTV com metadados de canal não deve ser classificada como rádio', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="mtv.br" tvg-name="MTV" tvg-logo="https://cdn.exemplo.com/mtv.png" group-title="Música",MTV
+https://cdn.exemplo.com/stream/mtv-opaque
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.canais.length, 1);
+      expect(resultado.radios, isEmpty);
+    });
+
+    test('Deve reconhecer rádio explicitamente identificado no nome', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Áudio",Rádio Horizonte FM
+https://cdn.exemplo.com/audio/live-stream
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.radios.length, 1);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Evidência explícita de rádio prevalece sobre metadados EPG genéricos', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="radio.horizonte" tvg-name="Rádio Horizonte" tvg-logo="https://cdn.exemplo.com/radio.png" group-title="Áudio",Rádio Horizonte
+https://cdn.exemplo.com/audio/opaque-stream
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.radios.length, 1);
+      expect(resultado.canais, isEmpty);
+      expect(resultado.naoClassificados, isEmpty);
+    });
+
+    test('Metadados EPG genéricos não podem transformar filme em não classificado', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="movie.123" tvg-name="Filme 123" group-title="Filmes",Filme sem caminho explícito
+https://cdn.exemplo.com/stream/opaque-movie
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.filmes.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais, isEmpty);
+    });
+
+    test('Metadados EPG genéricos não podem transformar série em não classificada', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="series.123" tvg-name="Série 123" group-title="Séries",Série sem caminho explícito
+https://cdn.exemplo.com/stream/opaque-series
+''';
+      final resultado = analisador.analisar(playlist);
+      expect(resultado.series.length, 1);
+      expect(resultado.naoClassificados, isEmpty);
+      expect(resultado.canais, isEmpty);
+    });
+
+
+    test('usa #EXTGRP quando group-title do EXTINF está vazio', () {
+      final item = analisador.analisarRegistro(
+        '#EXTINF:-1 group-title="",Canal recebido do servidor',
+        'https://cdn.example/opaque/stream',
+        diretivas: const {'group-title': 'Channels'},
+      );
+
+      expect(item, isNotNull);
+      expect(item!.grupo, 'Channels');
+      expect(item.tipo, TipoConteudo.canal);
+    });
+
+    test('Deve preservar grupo e cabeçalhos recebidos como diretivas M3U', () {
+      final item = analisador.analisarRegistro(
+        '#EXTINF:-1,Canal com cabeçalhos',
+        'https://cdn.exemplo.com/stream/opaque',
+        diretivas: const {
+          'group-title': 'Canais',
+          'http-user-agent': 'MundoPlayTV-Test/1.0',
+          'http-referer': 'https://provedor.exemplo/',
+        },
+      );
+      expect(item, isNotNull);
+      expect(item!.grupo, 'Canais');
+      expect(item.atributos['http-user-agent'], 'MundoPlayTV-Test/1.0');
+      expect(item.atributos['http-referer'], 'https://provedor.exemplo/');
+      expect(item.tipo, TipoConteudo.canal);
     });
   });
 }

@@ -43,6 +43,8 @@ class AmbienteAplicativo extends InheritedWidget {
 
   double get largura => tamanho.width;
   double get altura => tamanho.height;
+  bool get usaLayoutCompacto =>
+      ehCelular || classeTela == ClasseTela.compacta || altura < 420;
 
   static AmbienteAplicativo of(BuildContext context) {
     final ambiente =
@@ -142,12 +144,19 @@ class _NucleoResponsivoState extends State<NucleoResponsivo> {
     return TipoDispositivo.computador;
   }
 
-  ClasseTela _identificarClasseTela(double largura) {
-    if (largura < 600) {
+  ClasseTela _identificarClasseTela(
+    Size tamanho,
+    TipoDispositivo dispositivo,
+  ) {
+    // A largura aumenta quando o celular gira, mas ele continua sendo
+    // um celular. Para definir a densidade da interface usamos o menor
+    // lado disponível, não somente a largura em paisagem.
+    if (dispositivo == TipoDispositivo.celular ||
+        tamanho.shortestSide < 600) {
       return ClasseTela.compacta;
     }
 
-    if (largura < 900) {
+    if (tamanho.width < 900) {
       return ClasseTela.intermediaria;
     }
 
@@ -165,7 +174,7 @@ class _NucleoResponsivoState extends State<NucleoResponsivo> {
       tamanho,
     );
 
-    final classeTela = _identificarClasseTela(tamanho.width);
+    final classeTela = _identificarClasseTela(tamanho, dispositivo);
 
     return AmbienteAplicativo(
       tamanho: tamanho,

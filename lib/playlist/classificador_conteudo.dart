@@ -53,6 +53,23 @@ class ClassificadorConteudo {
       'canais esportivos',
       'canais de noticias',
       'noticias ao vivo',
+      'canais de esportes',
+      'canais esportivos ao vivo',
+      'sports channels',
+      'news channels',
+      'televisao ao vivo',
+      'tv aberta',
+      'tv fechada',
+      'channels',
+      'adult channels',
+      'canales',
+      'canal de television',
+      'cadena de television',
+      '频道',
+      '電視頻道',
+      '电视台',
+      'телеканалы',
+      'телеканал',
     ],
     CategoriaClassificada.radio: [
       'radio',
@@ -64,6 +81,10 @@ class ClassificadorConteudo {
       'estacao de radio',
       'radios brasileiras',
       'radios internacionais',
+      'radio fm',
+      'radio am',
+      'estacoes',
+      'web radio ao vivo',
     ],
     CategoriaClassificada.filme: [
       'filme',
@@ -87,6 +108,11 @@ class ClassificadorConteudo {
       'filmes 4k',
       'filmes hd',
       'filmes completos',
+      'longas',
+      'longa metragem',
+      'longas metragens',
+      'movie on demand',
+      'filmes sob demanda',
     ],
     CategoriaClassificada.serie: [
       'serie',
@@ -104,6 +130,14 @@ class ClassificadorConteudo {
       'series legendadas',
       'series hd',
       'series 4k',
+      'doramas',
+      'dramas asiaticos',
+      'novelas',
+      'animes',
+      'anime series',
+      'desenhos',
+      'cartoons',
+      'series asiaticas',
     ],
   };
 
@@ -117,16 +151,28 @@ class ClassificadorConteudo {
     'filmes': CategoriaClassificada.filme,
     'vod': CategoriaClassificada.filme,
     'video on demand': CategoriaClassificada.filme,
+    'pelicula': CategoriaClassificada.filme,
+    'peliculas': CategoriaClassificada.filme,
+    'movie on demand': CategoriaClassificada.filme,
     'series': CategoriaClassificada.serie,
     'serie': CategoriaClassificada.serie,
     'show': CategoriaClassificada.serie,
     'shows': CategoriaClassificada.serie,
     'tv show': CategoriaClassificada.serie,
     'tv shows': CategoriaClassificada.serie,
+    'tv series': CategoriaClassificada.serie,
+    'season': CategoriaClassificada.serie,
+    'seasons': CategoriaClassificada.serie,
     'episode': CategoriaClassificada.serie,
     'episodes': CategoriaClassificada.serie,
     'live': CategoriaClassificada.canal,
     'live tv': CategoriaClassificada.canal,
+    'linear': CategoriaClassificada.canal,
+    'linear tv': CategoriaClassificada.canal,
+    'television': CategoriaClassificada.canal,
+    'televisao': CategoriaClassificada.canal,
+    'television en vivo': CategoriaClassificada.canal,
+    'en vivo': CategoriaClassificada.canal,
     'channel': CategoriaClassificada.canal,
     'channels': CategoriaClassificada.canal,
     'tv': CategoriaClassificada.canal,
@@ -136,6 +182,8 @@ class ClassificadorConteudo {
     'radios': CategoriaClassificada.radio,
     'web radio': CategoriaClassificada.radio,
     'web radios': CategoriaClassificada.radio,
+    'radio station': CategoriaClassificada.radio,
+    'audio channel': CategoriaClassificada.radio,
   };
 
   static const List<String> _chavesCategoria = [
@@ -148,6 +196,11 @@ class ClassificadorConteudo {
     'media type',
     'tipo de conteudo',
     'tipo',
+    'tvg-type',
+    'content-type',
+    'content_type',
+    'stream-type',
+    'stream_type',
   ];
 
   static const List<String> _chavesUrl = [
@@ -191,11 +244,11 @@ class ClassificadorConteudo {
 
   static final List<RegExp> _padroesEpisodio = [
     RegExp(
-      r'\bS(\d{1,2})\s*E(\d{1,3})\b',
+      r'\bS(\d{1,2})\s*[._ -]*EP?\s*(\d{1,3})\b',
       caseSensitive: false,
     ),
     RegExp(
-      r'\bT(\d{1,2})\s*E(\d{1,3})\b',
+      r'\bT(\d{1,2})\s*[._ -]*EP?\s*(\d{1,3})\b',
       caseSensitive: false,
     ),
     RegExp(
@@ -280,9 +333,12 @@ class ClassificadorConteudo {
     // A URL é interpretada uma única vez.
     final uri = Uri.tryParse(url.trim());
 
+    const esquemasCatalogaveis = {
+      'http', 'https', 'rtsp', 'rtmp', 'rtp', 'udp', 'mms', 'mmsh',
+    };
     final urlValida = uri != null &&
-        (uri.scheme.toLowerCase() == 'http' ||
-            uri.scheme.toLowerCase() == 'https') &&
+        esquemasCatalogaveis.contains(uri.scheme.toLowerCase()) &&
+        uri.hasAuthority &&
         uri.host.isNotEmpty;
 
     if (nomeNormalizado.isEmpty) {
@@ -291,7 +347,7 @@ class ClassificadorConteudo {
 
     if (url.trim().isEmpty || !urlValida) {
       alertas.add(
-        'Endereço não é uma URL HTTP ou HTTPS válida.',
+        'Endereço não utiliza um protocolo de mídia reconhecido.',
       );
     }
 
@@ -304,6 +360,45 @@ class ClassificadorConteudo {
       );
     }
 
+    // Uma declaração explícita de tipo do próprio provedor tem precedência
+    // sobre o nome do grupo. "group-title" organiza o catálogo, mas não
+    // substitui o tipo de mídia declarado em tvg-type/content_type/etc.
+    final atributosDeclarados = <String, String>{
+      for (final entrada in atributos.entries)
+        normalizar(entrada.key): normalizar(entrada.value),
+    };
+    final tiposDeclarados = <CategoriaClassificada>{};
+    for (final chave in _chavesCategoria) {
+      final valor = atributosDeclarados[normalizar(chave)];
+      if (valor == null || valor.isEmpty) continue;
+      final categoria = _categoriaDeclarada(valor);
+      if (categoria != null) tiposDeclarados.add(categoria);
+    }
+    if (tiposDeclarados.length == 1) {
+      final categoria = tiposDeclarados.single;
+      return ResultadoClassificacao(
+        categoria: categoria,
+        confianca: 1,
+        evidencias: const [
+          'Tipo de mídia declarado explicitamente pelo provedor.',
+        ],
+        alertas: const [],
+      );
+    }
+    if (tiposDeclarados.length > 1) {
+      return ResultadoClassificacao(
+        categoria: CategoriaClassificada.naoClassificado,
+        confianca: 0,
+        evidencias: const [
+          'O provedor declarou tipos de mídia incompatíveis no mesmo registro.',
+        ],
+        alertas: const [
+          'Metadados explícitos de tipo entram em conflito.',
+          'Conteúdo preservado em Não classificados para evitar classificação arbitrária.',
+        ],
+      );
+    }
+
     // 1. Analisa os grupos informados pelo provedor.
     final partesGrupo = grupoNormalizado
         .split(_separadoresGrupo)
@@ -311,7 +406,47 @@ class ClassificadorConteudo {
         .where((parte) => parte.isNotEmpty)
         .toList();
 
+    // Grupos "24H ..." representam canais/transmissões contínuas.
+    // Não podemos deixar palavras como "anime" ou "doramas" sobrescrever
+    // essa indicação e deslocar o registro para o catálogo de séries.
+    final possuiIndicacao24Horas = RegExp(
+      r'\b24\s*(?:h|horas?)\b',
+    ).hasMatch(grupoNormalizado) ||
+        RegExp(r'\b24\s*(?:h|horas?)\b').hasMatch(nomeNormalizado);
+    final segmentosUrl = uri!.pathSegments.map(normalizar).toList();
+    final caminhoIndicaSerie =
+        segmentosUrl.any(_caminhosSerie.contains);
+    final nomeIndicaEpisodio =
+        _padroesEpisodio.any((padrao) => padrao.hasMatch(nomeNormalizado));
+    final grupoIndicaRadio = gruposConhecidos[
+      CategoriaClassificada.radio
+    ]!.any(
+      (conhecido) => partesGrupo.any(
+        (parte) => _grupoCorresponde(parte, conhecido),
+      ),
+    );
+    // Grupos 24H de conteúdo temático (ex.: 24H DORAMAS / 24H ANIMES)
+    // são canais lineares, não catálogos de séries. Só preservamos série
+    // quando há evidência estrutural de episódio ou caminho /series/.
+    final grupoOuNome24Horas = possuiIndicacao24Horas &&
+        !caminhoIndicaSerie &&
+        !nomeIndicaEpisodio &&
+        !grupoIndicaRadio;
+
+    if (grupoOuNome24Horas) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        9,
+        'Identificação de transmissão contínua 24 horas.',
+      );
+    }
+
     for (final entrada in gruposConhecidos.entries) {
+      if (grupoOuNome24Horas &&
+          entrada.key == CategoriaClassificada.serie) {
+        continue;
+      }
+
       final corresponde = entrada.value.any((conhecido) {
         return partesGrupo.any(
           (parte) => _grupoCorresponde(parte, conhecido),
@@ -327,32 +462,8 @@ class ClassificadorConteudo {
       }
     }
 
-    // 2. Analisa atributos e metadados.
-    final atributosNormalizados = <String, String>{};
-
-    for (final entrada in atributos.entries) {
-      atributosNormalizados[normalizar(entrada.key)] =
-          normalizar(entrada.value);
-    }
-
-    for (final chave in _chavesCategoria) {
-      final valor = atributosNormalizados[normalizar(chave)];
-
-      if (valor == null || valor.isEmpty) {
-        continue;
-      }
-
-      final categoria = _categoriasDeclaradas[valor];
-
-      if (categoria != null) {
-        adicionarPontos(
-          categoria,
-          7,
-          'Metadado do provedor declara a categoria.',
-        );
-        break;
-      }
-    }
+    // 2. Normaliza os atributos para as evidências auxiliares.
+    final atributosNormalizados = atributosDeclarados;
 
     // 3. Identifica temporada e episódio.
     int? temporada;
@@ -391,7 +502,22 @@ class ClassificadorConteudo {
     }
 
     // 4. Analisa os caminhos da URL.
-    final segmentos = uri!.pathSegments
+    // Alguns provedores identificam canais no subdomínio "live",
+    // sem usar /live/ no caminho (ex.: live.exemplo.com/stream.m3u8).
+    // O host é uma evidência estrutural; a extensão .m3u8 sozinha não é.
+    final hostIndicaCanal = uri.host
+        .split('.')
+        .map(normalizar)
+        .any((parte) => parte == 'live' || parte == 'livetv');
+    if (hostIndicaCanal) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        7,
+        'Subdomínio do provedor identifica serviço de transmissão ao vivo.',
+      );
+    }
+
+    final segmentos = uri.pathSegments
         .map(normalizar)
         .where((segmento) => segmento.isNotEmpty)
         .toList();
@@ -445,7 +571,7 @@ class ClassificadorConteudo {
         continue;
       }
 
-      final categoria = _categoriasDeclaradas[valor];
+      final categoria = _categoriaDeclarada(valor);
 
       if (categoria != null) {
         adicionarPontos(
@@ -457,21 +583,72 @@ class ClassificadorConteudo {
       }
     }
 
-    // 6. Identificadores de programação.
-    // São evidências fracas e não classificam um canal sozinhos.
-    if (tvgId.trim().isNotEmpty) {
+    // 6. Metadados de programação usados em playlists M3U.
+    // Uma declaração explícita de rádio prevalece sobre os campos
+    // EPG genéricos, que também podem aparecer em listas de áudio.
+    final identificadorRadio =
+        RegExp(r'\b(radio|radios|web radio)\b')
+            .hasMatch(nomeNormalizado);
+    final possuiSinalRadio = identificadorRadio ||
+        grupoIndicaRadio ||
+        pontos[CategoriaClassificada.radio]! > 0;
+
+    // Metadados EPG também aparecem em entradas VOD de alguns provedores.
+    // Se grupo, caminho ou metadado já apontou filme/série, não somamos
+    // pontos de canal por tvg-id/tvg-name/logo: isso criava empate artificial
+    // e empurrava filmes e séries válidos para "Não classificados".
+    final possuiEvidenciaVOD =
+        pontos[CategoriaClassificada.filme]! > 0 ||
+        pontos[CategoriaClassificada.serie]! > 0;
+
+    // Um campo isolado não define canal. A combinação de identificador
+    // e nome EPG é forte quando não existe evidência explícita de rádio ou VOD.
+    if (!possuiSinalRadio &&
+        !possuiEvidenciaVOD &&
+        tvgId.trim().isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
-        1,
+        3,
         'Identificador tvg-id presente.',
       );
     }
 
-    if (tvgName.trim().isNotEmpty) {
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && tvgName.trim().isNotEmpty) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        2,
+        'Identificador tvg-name presente.',
+      );
+    }
+
+    final logo = atributosNormalizados['tvg logo'] ??
+        atributosNormalizados['logo'] ??
+        '';
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && logo.isNotEmpty) {
       adicionarPontos(
         CategoriaClassificada.canal,
         1,
-        'Identificador tvg-name presente.',
+        'Logotipo associado ao registro M3U.',
+      );
+    }
+
+    final numeroCanal = atributosNormalizados['tvg chno'] ??
+        atributosNormalizados['channel number'] ??
+        atributosNormalizados['channel_number'] ??
+        '';
+    if (!possuiSinalRadio && !possuiEvidenciaVOD && numeroCanal.isNotEmpty) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        3,
+        'Número de canal declarado nos metadados.',
+      );
+    }
+
+    if (identificadorRadio) {
+      adicionarPontos(
+        CategoriaClassificada.radio,
+        6,
+        'Nome identifica explicitamente uma estação de rádio.',
       );
     }
 
@@ -604,6 +781,23 @@ class ClassificadorConteudo {
     );
   }
 
+  CategoriaClassificada? _categoriaDeclarada(String valor) {
+    final normalizado = normalizar(valor);
+    final exata = _categoriasDeclaradas[normalizado];
+    if (exata != null) return exata;
+
+    // Alguns servidores acrescentam o protocolo/formato ao tipo declarado,
+    // por exemplo "Live TV - HLS" ou "Movie (VOD)". Só aceitamos quando
+    // um alias completo aparece como expressão delimitada e sem conflito.
+    final encontradas = <CategoriaClassificada>{};
+    for (final entrada in _categoriasDeclaradas.entries) {
+      if (_grupoCorresponde(normalizado, entrada.key)) {
+        encontradas.add(entrada.value);
+      }
+    }
+    return encontradas.length == 1 ? encontradas.single : null;
+  }
+
   bool _grupoCorresponde(String grupo, String conhecido) {
     if (grupo == conhecido) {
       return true;
@@ -613,6 +807,11 @@ class ClassificadorConteudo {
     // que contenha essas duas letras.
     if (conhecido == 'tv') {
       return false;
+    }
+
+    // Idiomas sem separação por espaços (ex.: 频道).
+    if (RegExp(r'[^\x00-\x7F]').hasMatch(conhecido)) {
+      return grupo.contains(conhecido);
     }
 
     return grupo.startsWith('$conhecido ') ||

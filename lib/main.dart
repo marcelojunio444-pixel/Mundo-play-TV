@@ -1,11 +1,26 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart';
 
 import 'lib/responsivo/ambiente_aplicativo.dart';
 import 'telas/login_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // O Mundo Play TV usa uma interface horizontal em celulares e TVs.
+  // A orientação é definida antes da primeira tela para evitar salto de layout.
+  // Permite as duas orientações de paisagem para respeitar a rotação física.
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    await SystemChrome.setPreferredOrientations(
+      const <DeviceOrientation>[
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ],
+    );
+  }
+
   runApp(const MundoPlayTV());
 }
 
