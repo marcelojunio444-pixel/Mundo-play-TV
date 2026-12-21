@@ -1859,11 +1859,80 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
   bool _possuiPin = false;
   bool _carregando = true;
   bool _limpando = false;
+  Map<String, Object?> _diagnostico = {};
 
   @override
   void initState() {
     super.initState();
     _verificarPin();
+    _carregarDiagnostico();
+  }
+
+  Future<void> _carregarDiagnostico() async {
+    try {
+      final resumo = await _banco.obterDiagnosticoCatalogoAtivo();
+      if (!mounted) return;
+      setState(() => _diagnostico = resumo);
+    } catch (_) {
+      // A ausência de diagnóstico não bloqueia as configurações.
+    }
+  }
+
+  String _numero(Object? valor) =>
+      (valor as num?)?.toInt().toString() ?? '0';
+
+  Widget _painelDiagnostico() {
+    if (_diagnostico.isEmpty) {
+      return const Text(
+        'Ainda não existe relatório de importação para o catálogo ativo.',
+        style: TextStyle(color: Colors.white54, fontSize: 12),
+      );
+    }
+    final tiposBrutos = _diagnostico['por_tipo'];
+    final tipos = tiposBrutos is Map
+        ? Map<String, Object?>.from(tiposBrutos)
+        : <String, Object?>{};
+    final linhas = <String, Object?>{
+      'Canais': tipos['canal'],
+      'Rádios': tipos['radio'],
+      'Filmes': tipos['filme'],
+      'Séries': tipos['serie'],
+      'Não classificados': tipos['naoClassificado'],
+    };
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: _painel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _linhaDiagnostico('Entradas EXTINF recebidas', _diagnostico['extinf_encontrados']),
+          _linhaDiagnostico('Registros válidos analisados', _diagnostico['registros_validos']),
+          _linhaDiagnostico('Registros inválidos/incompletos', _diagnostico['registros_invalidos_ou_incompletos']),
+          _linhaDiagnostico('URLs duplicadas', _diagnostico['urls_duplicadas']),
+          _linhaDiagnostico('Novos registros gravados', _diagnostico['novos_registros_sqlite']),
+          _linhaDiagnostico('Total confirmado no SQLite', _diagnostico['total_sqlite']),
+          const Divider(color: Colors.white12),
+          for (final entrada in linhas.entries)
+            _linhaDiagnostico(entrada.key, entrada.value),
+        ],
+      ),
+    );
+  }
+
+  Widget _linhaDiagnostico(String titulo, Object? valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(titulo, style: const TextStyle(color: Colors.white70, fontSize: 12))),
+          Text(_numero(valor), style: const TextStyle(color: _verde, fontSize: 12, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
   }
 
   Future<void> _verificarPin() async {
@@ -2114,6 +2183,13 @@ class _ConfiguracoesPageState extends State<ConfiguracoesPage> {
                 const SizedBox(height: 24),
                 const Divider(color: Colors.white12),
                 const SizedBox(height: 12),
+                const Text(
+                  'INTEGRIDADE DO CATÁLOGO',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
+                ),
+                const SizedBox(height: 8),
+                _painelDiagnostico(),
+                const SizedBox(height: 20),
                 const Text(
                   'GERENCIAR CATEGORIAS',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
