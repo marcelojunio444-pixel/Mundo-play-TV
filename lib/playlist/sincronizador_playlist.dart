@@ -299,18 +299,23 @@ class SincronizadorPlaylist {
     try {
       final lote = <ItemPlaylist>[];
       int totalSalvo = 0;
+      final cronometroImportacao = Stopwatch()..start();
+      var tempoGravacaoSqlite = Duration.zero;
 
       // Busca os conteúdos diretamente pelo carregador HTTP.
       await for (final item in _carregador.carregar(endereco)) {
         lote.add(item);
 
         if (lote.length >= tamanhoLote) {
+          final cronometroGravacao = Stopwatch()..start();
           final quantidade = await _banco.salvarLote(
             lote,
             provedorId: provedorId,
             tamanhoLote: tamanhoLote,
             catalogoId: catalogoId,
           );
+          cronometroGravacao.stop();
+          tempoGravacaoSqlite += cronometroGravacao.elapsed;
 
           totalSalvo += quantidade;
           lote.clear();
@@ -325,12 +330,15 @@ class SincronizadorPlaylist {
 
       // Grava os conteúdos restantes, mesmo que sejam menos de 500.
       if (lote.isNotEmpty) {
+        final cronometroGravacao = Stopwatch()..start();
         final quantidade = await _banco.salvarLote(
           lote,
           provedorId: provedorId,
           tamanhoLote: tamanhoLote,
           catalogoId: catalogoId,
         );
+        cronometroGravacao.stop();
+        tempoGravacaoSqlite += cronometroGravacao.elapsed;
 
         totalSalvo += quantidade;
         lote.clear();
@@ -373,7 +381,10 @@ class SincronizadorPlaylist {
         );
       }
 
+      cronometroImportacao.stop();
       final totalValidos = _carregador.totalRegistrosValidos;
+      final tempoAnalise = Duration(microseconds: _carregador.tempoAnaliseMicros);
+      final tempoTotal = cronometroImportacao.elapsed;
       final diagnostico = <String, Object?>{
         'extinf_encontrados': _carregador.totalExtinf,
         'registros_validos': totalValidos,
@@ -385,6 +396,13 @@ class SincronizadorPlaylist {
         'novos_registros_sqlite': totalInseridos,
         'total_sqlite': totalSalvo,
         'bytes_recebidos': _carregador.bytesRecebidos,
+        'tempo_total_importacao_ms': tempoTotal.inMilliseconds,
+        'tempo_analise_classificacao_ms': tempoAnalise.inMilliseconds,
+        'tempo_gravacao_sqlite_ms': tempoGravacaoSqlite.inMilliseconds,
+        'tempo_recepcao_rede_e_processamento_restante_ms':
+            (tempoTotal - tempoAnalise - tempoGravacaoSqlite).inMilliseconds < 0
+                ? 0
+                : (tempoTotal - tempoAnalise - tempoGravacaoSqlite).inMilliseconds,
         'por_tipo': porTipo,
         'concluido_em': DateTime.now().toIso8601String(),
       };
