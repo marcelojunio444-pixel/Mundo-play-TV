@@ -180,9 +180,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         paginaDestaque = 0;
         possuiRadio = (_contagens['radio'] ?? 0) > 0;
       });
-    } catch (_) {
+    } catch (erro) {
       if (!mounted || versao != _versaoResumo) return;
       setState(() => _carregandoResumo = false);
+      mostrarMensagem('Não foi possível carregar o catálogo real: $erro');
     }
   }
 
@@ -822,6 +823,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       itemBuilder: (context, index) => construirDestaque(destaques[index]),
                     ),
         ),
+        if (destaques.length > 1) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(destaques.length, (index) => AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: paginaDestaque == index ? 20 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: paginaDestaque == index ? verde : Colors.white30,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            )),
+          ),
+        ],
         if (destaques.isNotEmpty) ...[
           const SizedBox(height: 24),
           const Text('FILMES E SÉRIES', style: TextStyle(
@@ -839,22 +856,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               childAspectRatio: 0.68,
             ),
             itemBuilder: (context, index) => _construirCardVOD(destaques[index]),
-          ),
-        ],
-        if (destaques.length > 1) ...[
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(destaques.length, (index) => AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: paginaDestaque == index ? 20 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: paginaDestaque == index ? verde : Colors.white30,
-                borderRadius: BorderRadius.circular(8),
-              ),
-            )),
           ),
         ],
         const SizedBox(height: 24),
