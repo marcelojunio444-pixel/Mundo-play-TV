@@ -458,7 +458,7 @@ class ClassificadorConteudo {
     }
 
     // 4. Analisa os caminhos da URL.
-    final segmentos = uri!.pathSegments
+    final segmentos = uri.pathSegments
         .map(normalizar)
         .where((segmento) => segmento.isNotEmpty)
         .toList();
