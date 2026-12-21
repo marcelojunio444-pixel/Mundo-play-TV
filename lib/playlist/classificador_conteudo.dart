@@ -60,6 +60,16 @@ class ClassificadorConteudo {
       'televisao ao vivo',
       'tv aberta',
       'tv fechada',
+      'channels',
+      'adult channels',
+      'canales',
+      'canal de television',
+      'cadena de television',
+      '频道',
+      '電視頻道',
+      '电视台',
+      'телеканалы',
+      'телеканал',
     ],
     CategoriaClassificada.radio: [
       'radio',
@@ -463,6 +473,21 @@ class ClassificadorConteudo {
     }
 
     // 4. Analisa os caminhos da URL.
+    // Alguns provedores identificam canais no subdomínio "live",
+    // sem usar /live/ no caminho (ex.: live.exemplo.com/stream.m3u8).
+    // O host é uma evidência estrutural; a extensão .m3u8 sozinha não é.
+    final hostIndicaCanal = uri.host
+        .split('.')
+        .map(normalizar)
+        .any((parte) => parte == 'live' || parte == 'livetv');
+    if (hostIndicaCanal) {
+      adicionarPontos(
+        CategoriaClassificada.canal,
+        7,
+        'Subdomínio do provedor identifica serviço de transmissão ao vivo.',
+      );
+    }
+
     final segmentos = uri.pathSegments
         .map(normalizar)
         .where((segmento) => segmento.isNotEmpty)
@@ -736,6 +761,11 @@ class ClassificadorConteudo {
     // que contenha essas duas letras.
     if (conhecido == 'tv') {
       return false;
+    }
+
+    // Idiomas sem separação por espaços (ex.: 频道 em chinês).
+    if (RegExp(r'[^\\x00-\\x7F]').hasMatch(conhecido)) {
+      return grupo.contains(conhecido);
     }
 
     return grupo.startsWith('$conhecido ') ||
