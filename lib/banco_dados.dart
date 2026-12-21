@@ -981,7 +981,6 @@ class BancoDados {
     final versaoAtual = (catalogos.first['classificador_versao'] as num?)?.toInt() ?? 1;
     if (versaoAtual >= versaoClassificador) return 0;
 
-    final classificador = ClassificadorConteudo();
     var cursor = 0;
     var totalAtualizado = 0;
 
