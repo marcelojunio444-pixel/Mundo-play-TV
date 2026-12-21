@@ -10,7 +10,7 @@ import 'package:mundo_play_tv/playlist/classificador_conteudo.dart';
 class BancoDados {
   static const String _nomeBanco = 'mundo_play_tv.db';
   static const int _versaoBanco = 8;
-  static const int versaoClassificador = 8;
+  static const int versaoClassificador = 9;
 
   static const String _tabela = 'itens_playlist';
   static const String _tabelaCatalogos = 'catalogos_playlist';
@@ -872,6 +872,91 @@ class BancoDados {
   /// Reclassifica um catálogo antigo usando somente os metadados já
   /// persistidos. A leitura e a escrita são paginadas para não carregar
   /// centenas de milhares de registros na memória.
+  ResultadoClassificacao _classificarMetadados(
+    Map<String, Object?> registro,
+  ) {
+    final atributos = <String, String>{};
+    try {
+      final bruto = jsonDecode(registro['atributos']?.toString() ?? '{}');
+      if (bruto is Map) {
+        for (final entrada in bruto.entries) {
+          if (entrada.value != null) {
+            atributos[entrada.key.toString()] = entrada.value.toString();
+          }
+        }
+      }
+    } catch (_) {
+      // Metadados inválidos não impedem a análise dos demais campos.
+    }
+
+    return ClassificadorConteudo().classificar(
+      nome: registro['nome']?.toString() ?? '',
+      url: registro['url']?.toString() ?? '',
+      grupo: registro['grupo']?.toString() ?? '',
+      tvgId: registro['tvg_id']?.toString() ??
+          registro['tvg-id']?.toString() ?? '',
+      tvgName: registro['tvg_name']?.toString() ??
+          registro['tvg-name']?.toString() ?? '',
+      atributos: atributos,
+    );
+  }
+
+  ResultadoClassificacao _resolverClassificacoes(
+    List<ResultadoClassificacao> resultados,
+  ) {
+    if (resultados.isEmpty) {
+      return const ResultadoClassificacao(
+        categoria: CategoriaClassificada.naoClassificado,
+        confianca: 0,
+        evidencias: [],
+        alertas: ['Não existem metadados suficientes para classificar.'],
+      );
+    }
+
+    final validos = resultados
+        .where((resultado) =>
+            resultado.categoria != CategoriaClassificada.naoClassificado)
+        .toList();
+
+    if (validos.isEmpty) {
+      return resultados.reduce(
+        (a, b) => b.confianca > a.confianca ? b : a,
+      );
+    }
+
+    var maiorConfianca = 0.0;
+    for (final resultado in validos) {
+      if (resultado.confianca > maiorConfianca) {
+        maiorConfianca = resultado.confianca;
+      }
+    }
+
+    final vencedores = validos
+        .where((resultado) =>
+            (resultado.confianca - maiorConfianca).abs() < 0.000001)
+        .toList();
+    final categorias = vencedores
+        .map((resultado) => resultado.categoria)
+        .toSet();
+
+    if (categorias.length > 1) {
+      final evidencias = <String>{
+        for (final resultado in vencedores) ...resultado.evidencias,
+      }.toList();
+      return ResultadoClassificacao(
+        categoria: CategoriaClassificada.naoClassificado,
+        confianca: 0,
+        evidencias: List.unmodifiable(evidencias),
+        alertas: const [
+          'Metadados alternativos apresentam classificações conflitantes com a mesma confiança.',
+          'O registro foi preservado para revisão, sem escolher uma categoria arbitrariamente.',
+        ],
+      );
+    }
+
+    return vencedores.first;
+  }
+
   Future<int> reclassificarCatalogoSeNecessario({
     required int catalogoId,
     String provedorId = 'padrao',
@@ -901,7 +986,8 @@ class BancoDados {
     while (true) {
       final registros = await db.rawQuery(
         '''
-        SELECT id, nome, url, grupo, tvg_id, tvg_name, atributos
+        SELECT id, nome, url, grupo, tvg_id, tvg_name, atributos,
+               metadados_alternativos
         FROM $_tabela
         WHERE catalogo_id = ? AND provedor_id = ? AND id > ?
         ORDER BY id ASC
@@ -914,27 +1000,21 @@ class BancoDados {
       await db.transaction((txn) async {
         final lote = txn.batch();
         for (final registro in registros) {
-          final atributos = <String, String>{};
-          try {
-            final bruto = jsonDecode(registro['atributos']?.toString() ?? '{}');
-            if (bruto is Map) {
-              for (final entrada in bruto.entries) {
-                if (entrada.value != null) {
-                  atributos[entrada.key.toString()] = entrada.value.toString();
-                }
-              }
-            }
-          } catch (_) {
-            // Um JSON de metadados inválido não invalida o conteúdo.
-          }
-
-          final resultado = classificador.classificar(
-            nome: registro['nome']?.toString() ?? '',
-            url: registro['url']?.toString() ?? '',
-            grupo: registro['grupo']?.toString() ?? '',
-            tvgId: registro['tvg_id']?.toString() ?? '',
-            tvgName: registro['tvg_name']?.toString() ?? '',
-            atributos: atributos,
+          final metadados = <Map<String, Object?>>[
+            {
+              'nome': registro['nome'],
+              'url': registro['url'],
+              'grupo': registro['grupo'],
+              'tvg_id': registro['tvg_id'],
+              'tvg_name': registro['tvg_name'],
+              'atributos': registro['atributos'],
+            },
+            ..._lerMetadadosAlternativos(
+              registro['metadados_alternativos'],
+            ),
+          ];
+          final resultado = _resolverClassificacoes(
+            metadados.map(_classificarMetadados).toList(),
           );
 
           lote.update(
